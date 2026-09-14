@@ -51,12 +51,12 @@ Obligations (locked — mechanism SKUs Phase B):
 
 | Obligation | Rule |
 |---|---|
-| Secret storage | SF, Okta Admin API, Vault, feed auth → **Azure Key Vault** (or OnePoint-approved equivalent) — never git |
+| Secret storage | SF, Auth0 Admin API, Vault, feed auth → **Azure Key Vault** (or OnePoint-approved equivalent) — never git |
 | Identity to Key Vault | Managed Identity preferred; if interim secret inject, document for security review |
 | TLS | All middleware endpoints HTTPS only |
 | Fail closed | Key Vault unavailable → secret-dependent paths fail (no plaintext fallback) |
-| Env separation | `staging` ≠ `prod` credentials, Okta apps, or SF orgs |
-| Egress | Middleware calls only documented dependencies (SF, Okta, Vault, feed, Calendly) — no ad-hoc third parties |
+| Env separation | `staging` ≠ `prod` credentials, Auth0 apps, or SF orgs |
+| Egress | Middleware calls only documented dependencies (SF, Auth0, Vault, feed, Calendly) — no ad-hoc third parties |
 | Logs | No secrets or tokens in application logs ([architecture §9.6](/02-architecture/architecture/#96-logging-must-not)) |
 
 Neopix shares storage/cache model with OnePoint for security review before pilot. Cross-cut: [architecture §9](/02-architecture/architecture/#9-security-baseline).
@@ -67,7 +67,7 @@ Neopix shares storage/cache model with OnePoint for security review before pilot
 
 ```mermaid
 flowchart TB
-    subgraph azure["OnePoint Azure"]
+    subgraph azure ["OnePoint Azure"]
         MW[Middleware API]
         Prev[Preview web host]
         Job[SF sync job]
@@ -82,7 +82,7 @@ flowchart TB
     MW --> Store
     Job --> Store
     Job --> SF[Salesforce]
-    MW --> Okta[Okta]
+    MW --> Auth0[Auth0]
     MW --> Vault[eMoney Vault]
 ```
 
@@ -93,7 +93,7 @@ flowchart TB
 | Env | Purpose |
 |---|---|
 | `dev` | Developer + CI fixtures; may run outside client Azure |
-| `staging` | Client Azure + SF sandbox + non-prod Okta |
+| `staging` | Client Azure + SF sandbox + non-prod Auth0 |
 | `prod` | Client Azure + prod dependencies |
 
 Promotion and pipeline mechanics: Phase B.

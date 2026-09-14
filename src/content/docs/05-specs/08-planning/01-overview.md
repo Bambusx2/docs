@@ -7,11 +7,11 @@ title: "E08 Planning — Client Overview"
 > Not included: Sprint plans, task lists, GWT suites, separate UAT files, runbooks (delivery / QA own those after handoff).  
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
-| Status | Discovery locked |
-| Package version | 1.0.0 |
-| Date | 2026-07-17 |
+| | |
+|---|---|
+| Status | Discovery locked · sources corrected 2026-09-02 ([CHANGELOG](/05-specs/08-planning/changelog/)) |
+| Package version | 1.1.0 |
+| Date | 2026-07-17 · updated 2026-09-02 |
 | Specify | [02-specify.md](/05-specs/08-planning/02-specify/) (stories + NFRs) |
 | API contract | [05-contracts/openapi.yaml](/05-specs/08-planning/05-contracts/openapi/) |
 | Salesforce contract | [05-contracts/salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) |
@@ -195,9 +195,16 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 
 | Item | Owner | Blocks build? |
 |---|---|---|
-| SF planning object field map | Callaway | Partial — `unavailable` OK for build |
-| eMoney WebView link/relink contract | Client / eMoney | Partial for **PL-09** / **PL-10** live demo |
+| SF planning object field map | Callaway | **No** — resolved to `FinancialPlan` / `FinancialGoal` / `PartyExpense` via `financial-accounts` (26 Aug) |
+| Linked-account entity, separate from `financialAccounts[]` | Callaway | **No** — asked 27 Aug; **PL-08** ships fixture-backed and serves an empty list until it lands |
+| Net-worth composition: does `Total_Assets__c` include the Orion-managed book? | Callaway | **No** — both branches built; the answer is a setting ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns)) |
+| Percent scale — 0–1 decimals vs percentage-scaled | Callaway | **No** — out-of-range values rejected and logged, not served |
+| Planning allocation rollup | Callaway | **No** — **PL-03** serves `unavailable`, its own specified behaviour |
+| eMoney WebView link/relink contract | Client / eMoney | **No** — configured URL; action unavailable until set. Needed for **PL-09** / **PL-10** live demo |
 | Planning Figma | Neopix | Done |
+
+Nothing on this list holds up implementation. Each is consumed as configuration or an adapter change
+when it arrives — full list and current state in [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6.
 
 ---
 

@@ -7,8 +7,8 @@ title: "E04 Home Dashboard — Client Overview"
 > Not included: Sprint plans, task lists, GWT suites, UAT scripts, runbooks.  
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
 | Package version | 1.0.0 |
 | Date | 2026-07-17 |
@@ -54,6 +54,7 @@ Composition & shell
 - Home tab as primary post-login landing (after E02 legal gate)  
 - Greeting / identity header consistent with approved mock  
 - Quick-action / shortcut row gated by effective flags (**CFG-01**)  
+- `GET /home` answers **`202 not_ready`** while the identity graph is still being projected after an invite (**C-19**), rather than `200` with an empty body — which would be indistinguishable from a household that genuinely has no data. The shell polls.  
 - Shared empty, loading, and placeholder states for unwired sections  
 - Navigation chrome per Figma freeze; when Planning is hidden prefer **3-tab** shell ([ADR-045](/01-constitution/constitution/#adr-045--nav-shell-v1-vs-v2-3-vs-4-tabs))
 
@@ -70,11 +71,11 @@ Wiring
 
 | Item | Owner |
 |---|---|
-| Team member cards, Call/Email/Schedule semantics | [E05](/05-specs/05-my-team/02-specify/) |
+| Team member cards, Call/Email semantics | [E05](/05-specs/05-my-team/02-specify/) |
 | Insights list/detail and ranking | [E06](/05-specs/06-insights/02-specify/) |
 | Portfolio allocation taxonomy and account math | [E07](/05-specs/07-portfolio/02-specify/) |
 | Net worth formula, planning allocation, Monte Carlo | [E08](/05-specs/08-planning/02-specify/) |
-| Document list / vault / signatures | [E09](/05-specs/09-documents/02-specify/) |
+| Document list / vault | [E09](/05-specs/09-documents/02-specify/) |
 | Alert computation, types, deep-link targets | [E10](/05-specs/10-alerts/02-specify/) |
 | Feature-flag catalog and resolution | [E03](/05-specs/03-configuration/02-specify/) |
 | Invite / login / legal acceptance | [E02](/05-specs/02-users/02-specify/) |
@@ -91,6 +92,9 @@ Wiring
 | Action Required | Concrete tasks only on Home ([ADR-016](/01-constitution/constitution/#adr-016--v1-action-required--concrete-items-only)); computation owned by E10 |
 | UI | Figma is layout authority; this overview does not redefine domain field lists |
 | Data honesty | Placeholders and fixtures must not imply live Orion/eMoney accuracy |
+| Greeting | `greetingName` = `preferred_name`, falling back to **the first word of the stored display name** — there is no separate first-name field on the client record, so the fallback is derived, not read. One word either way, so **no surname appears in the greeting**. Note this is narrower than it sounds: the display name is the legal name the CRM holds and `/me` returns it in full as `displayName`. [ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface) removed a discrete last-name field from the mobile surface; it did not remove the surname from the wire |
+| Shortcuts | Each shortcut is an entry point to a domain pack and carries **no behaviour of its own** — tapping one navigates, nothing more. **Client-side only:** shortcuts are in no payload and no contract; the app renders the row from the effective flags it already holds, so a flag-off domain loses its shortcut rather than showing a disabled one. **The inventory itself is Figma's**, and is not restated here; see the §9 open item |
+| Placeholder | **The payload omits both cases identically** — an unwired section and a flag-off section are equally absent from `GET /home`, never null and never an empty array. The client separates them using the flags it already holds: flag **off** → hide the section ([CFG-01](/05-specs/03-configuration/02-specify/#cfg-01--gate-the-app-on-effective-feature-flags)); flag **on** but field absent → the owning pack has not landed, so render a neutral placeholder. A placeholder never shows a number, a chart, or a date that could read as live data |
 | Specify | No `02-specify.md` — do not invent Home-only acceptance stories that duplicate domain packs |
 
 ---
@@ -135,7 +139,7 @@ Home **owns** the slot and navigation into the section. The linked specify **own
 | Notification bell | [10-alerts/02-specify.md](/05-specs/10-alerts/02-specify/) | AR-01 | Always (badge when open alerts) |
 | Action Required list | [10-alerts/02-specify.md](/05-specs/10-alerts/02-specify/) | **AR-02**, **AR-03** | Empty / hidden when no open alerts |
 | Your Team preview | [05-my-team/02-specify.md](/05-specs/05-my-team/02-specify/) | MT-02 | `team_enabled` |
-| Schedule shortcut | [05-my-team/02-specify.md](/05-specs/05-my-team/02-specify/) | MT-03 | `team_enabled` ∧ `team_scheduling` |
+| ~~Schedule shortcut~~ | [05-my-team/02-specify.md](/05-specs/05-my-team/02-specify/) | ~~MT-03~~ | **V2** — calendar provider not finalised |
 | Latest Insights | [06-insights/02-specify.md](/05-specs/06-insights/02-specify/) | IC-02 | `insights_enabled` |
 | Portfolio allocation teaser | [07-portfolio/02-specify.md](/05-specs/07-portfolio/02-specify/) | P-07 | `portfolio_enabled` |
 | Net worth + planning allocation | [08-planning/02-specify.md](/05-specs/08-planning/02-specify/) | **PL-02**, **PL-03**, **PL-11** | `planning_enabled` (+ sub-flags as specified) |
@@ -187,6 +191,7 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 | Item | Owner | Blocks build? |
 |---|---|---|
 | Fixture payloads for `/home` while domains stub | Neopix eng | N if placeholders acceptable |
+| **Shortcut inventory not written down** | Neopix mobile + design | **N for middleware — shortcuts appear in no payload and no contract. Y for the mobile Home build.** The row is promised at §3 and demoed at §8 Path 2, but no document lists which shortcuts exist or where each navigates — only the rule for removing them. It lives in Figma alone, so a Figma change silently changes scope. Record it as a §3 constraints row once design confirms the set; it is an inventory, not behaviour, so it does not need a specify |
 
 ---
 

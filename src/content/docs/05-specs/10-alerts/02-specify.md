@@ -4,7 +4,7 @@ title: "E10 Action Required — Specification"
 
 > Scope: Bell badge and Home Action Required list for concrete client tasks; middleware-computed alerts with deep links into domain packs.  
 > Source trail: Workshop 3 · Requirements draft (external) · [data-model.md §8](/03-data/data-model/) · [ADR-016](/01-constitution/constitution/#adr-016--v1-action-required--concrete-items-only) · [ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope) · [ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model)
-> Spec version: 1.0.0 · Last updated: July 17, 2026  
+> Spec version: 1.0.2 · Last updated: September 12, 2026  
 > Discovery package: [01-overview.md](/05-specs/10-alerts/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -33,7 +33,7 @@ Contracts: [OpenAPI](/05-specs/10-alerts/05-contracts/openapi/) is the machine-r
 | [AR-01](#ar-01--see-the-notification-badge) | Client | See the notification badge | Must | 1 |
 | [AR-02](#ar-02--see-action-required-on-home) | Client | See Action Required on Home | Must | 2 |
 | [AR-03](#ar-03--open-the-right-screen-from-an-alert) | Client | Open the right screen from an alert | Must | 2 |
-| [AR-04](#ar-04--sign-a-document-waiting-for-my-signature) | Client | Sign a document waiting for my signature | Must | 2 |
+| [AR-04](#ar-04--sign-a-document-waiting-for-my-signature) | Client | Sign a document waiting for my signature | Won't | 2 |
 | [AR-05](#ar-05--fix-a-broken-account-connection) | Client | Fix a broken account connection | Must | 2 |
 | [AR-07](#ar-07--see-my-profile-proposal-decision) | Client | See my profile proposal decision | Must | 1 |
 | [AR-08](#ar-08--see-alerts-clear-when-i-complete-them) | Client | See alerts clear when I complete them | Must | 4 |
@@ -72,6 +72,11 @@ Error and edge cases:
 Integrations
 - `notificationSummary` on `GET /api/v1/me` and `GET /api/v1/home` ([openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/)).
 
+> **Note 2026-09-12.** Both routes now carry it, from the same derivation as `GET /api/v1/alerts`, so
+> the three cannot disagree (**NFR-02**). `/me` carries it on the strength of this story and
+> [data-model.md §12.1](/03-data/data-model/); E02's own `MeResponse` schema does not list the
+> field, which is an amendment owed against that pack rather than a gap here.
+
 ---
 
 ### AR-02 — See Action Required on Home
@@ -88,7 +93,7 @@ Expected behavior:
 - Each row includes: `id`, `alertType`, `title`, `message`, `actionLabel`, optional `severity` (`info` | `warning` | `critical`).
 - Sorted by severity descending, then `createdAt` descending.
 - Empty state when no open alerts: section shows **You're all caught up** — not an error.
-- Only alert types defined in **AR-04**, **AR-05**, **AR-07** (and **AR-06** / **AR-10** when those stories ship) appear.
+- Only alert types defined in **AR-05** and **AR-07** (and **AR-06** / **AR-10** when those stories ship) appear.
 
 Error and edge cases:
 
@@ -113,13 +118,20 @@ Expected behavior:
 
 | `alertType` | Destination |
 |---|---|
-| `document_signature_pending` | Docs → needs signature ([DOC-07](/05-specs/09-documents/02-specify/#doc-07--open-document-from-action-required)) |
 | `linked_account_broken` | Planning → linked accounts → relink ([PL-09](/05-specs/08-planning/02-specify/#pl-09--relink-broken-account)) |
 | `missing_required_field` | Profile → missing-field form ([C-08](/05-specs/02-users/02-specify/#c-08--complete-missing-required-profile-fields)) |
 | `profile_proposal_decided` | Profile hub / decision detail ([C-25](/05-specs/02-users/02-specify/#c-25--see-profile-proposal-decision)) |
 | `planning_update` | Planning → overview |
 
 - When `relatedEntityId` is present, destination opens that entity in context (the related document, account, or proposal identified by the id).
+
+> **Amended 2026-09-12 — `relatedEntityId` is a string, not a UUID.** The contract declared
+> `format: uuid` and two of the three emitted types cannot satisfy it: `linked_account_broken` keys on
+> the eMoney external id of the account and `missing_required_field` on the logical field name. A
+> strict client would have rejected valid rows. The per-type key and the in-app route syntax are both
+> tabled in [openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/); the routes are middleware-chosen and owed a
+> confirmation from the mobile team, since this story names destinations in prose and no contract gave
+> a syntax. Destinations themselves are unchanged.
 
 Error and edge cases:
 
@@ -134,26 +146,7 @@ Integrations
 
 ### AR-04 — Sign a document waiting for my signature
 
-MoSCoW: Must  
-As a client with a vault document awaiting signature  
-I want an Action Required item for pending signatures  
-So that I do not miss forms my advisory team sent.
-
-Expected behavior:
-
-- Alert type: `document_signature_pending`.
-- Created when a vault document has `requiresSignature` true and signature is not completed.
-- Shown only when `documents_enabled` is true.
-- Row `actionLabel`: **Sign**.
-- Resolves when signature completes or document no longer requires signature.
-- Counted in bell badge.
-
-Error and edge cases:
-
-- `documents_enabled` false — alert not emitted.
-
-Integrations
-- eMoney Vault metadata ([09-documents/vault.md](/05-specs/09-documents/05-contracts/vault/)) · sign UX on landing screen ([DOC-03](/05-specs/09-documents/02-specify/#doc-03--see-documents-needing-signature)).
+MoSCoW: Won't — DocuSign and interim signing removed from V1. The `document_signature_pending` alert type is not emitted, and the screen it deep-linked to ([DOC-03](/05-specs/09-documents/02-specify/)) is Won't.
 
 ---
 
@@ -170,7 +163,9 @@ Expected behavior:
 - Created when a client-linked account has `connectionStatus = broken`.
 - Shown only when `planning_enabled` and `planning_linked_accounts` are true.
 - Row `actionLabel`: **Relink**.
-- Resolves when connection status returns to `connected`.
+- Resolves when connection status returns to `connected` — and, more generally, whenever it stops being
+  `broken`, since `broken` is the only status that emits. A row that moves to `pending` while the client
+  re-authenticates raises no item and raises it again if the relink fails.
 - Counted in bell badge.
 
 Error and edge cases:
@@ -194,7 +189,7 @@ Depends on: [C-08](/05-specs/02-users/02-specify/#c-08--complete-missing-require
 Expected behavior:
 
 - Alert type: `missing_required_field`.
-- Created when the authenticated user's Person Account is missing any of: phone (`PersonMobilePhone` or `Phone` — the phone requirement is satisfied when either field has a value), mailing street, city, state, postal code, birthdate.
+- Created when the authenticated user's Person Account is missing any of: phone (`PersonMobilePhone` or `Phone` — the phone requirement is satisfied when either field has a value), mailing street, city, state, postal code. **Birthdate is not evaluated** — it is not held ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)), so a field the client cannot see is never reported to them as missing, and the alert would have no form to deep-link into ([C-08](/05-specs/02-users/02-specify/#c-08--complete-missing-required-profile-fields)).
 - Message is client-safe (**Complete your phone number** — not Salesforce API names).
 - Row `actionLabel`: **Update**.
 - Submit on missing-field form creates `Mobile_Profile_Proposal__c` for staff review ([C-08](/05-specs/02-users/02-specify/#c-08--complete-missing-required-profile-fields), [A-09](/05-specs/02-users/02-specify/)).
@@ -224,11 +219,25 @@ Expected behavior:
 - Message states approved or rejected; includes reviewer note when present and client-safe.
 - Row `actionLabel`: **View**.
 - Resolves when the client dismisses the alert or views the decision detail ([C-25](/05-specs/02-users/02-specify/#c-25--see-profile-proposal-decision)).
+- One item per decision — a newer decision does not clear an unread earlier one ([C-25](/05-specs/02-users/02-specify/#c-25--see-profile-proposal-decision)).
 - Counted in bell badge while open.
+
+> **Clarified 2026-09-12 — this type is dismissible.** The resolve bullet above and the dismiss
+> operation in [openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/) contradicted each other: the contract said
+> "Must-type alerts resolve only when upstream condition clears" and gave `409` for anything else,
+> which cannot hold for a Must type whose own story names dismissal. This story wins on behaviour
+> ([AGENTS.md](/agents/) precedence), the OpenAPI rule is now stated per type rather than per
+> MoSCoW tag, and both paths write the one stamp that already records "the client has seen this
+> decision" — so nothing is stored that was not stored before ([ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model),
+> [computation.md §5.1](/05-specs/10-alerts/05-contracts/computation/)). Client-facing behaviour is unchanged.
 
 Error and edge cases:
 
 - Note absent — message shows outcome only.
+- Dismissing the same item twice — the second call reports the item as unknown; the first one resolved
+  it. Not an error state the client needs to show.
+- A supersede is not a decision — a proposal the client replaced themselves raises no item, because
+  nobody reviewed it.
 
 Integrations
 - `Mobile_Profile_Proposal__c` workflow ([02-users/02-specify.md](/05-specs/02-users/02-specify/)).
@@ -246,8 +255,15 @@ Expected behavior:
 
 - Middleware recomputes alerts on sync, login, and screen refresh.
 - Alert `status` transitions: `open` → `resolved` when source condition clears.
-- Informational alerts (**AR-10**) transition `open` → `dismissed` when the client dismisses.
+- Dismissible alerts (**AR-07**, and **AR-10** when it ships) transition `open` → `dismissed` when the
+  client dismisses. Every other type clears only when its condition clears.
 - Badge count decrements on next `/me` or `/home` fetch after resolution.
+
+> **Note 2026-09-12.** These transitions are descriptive, not stored. Alerts are derived on each read
+> ([ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model)), so an item
+> "becomes resolved" by ceasing to be emitted — there is no row whose `status` changes, and the API
+> carries no `status` field. The observable behaviour is the one this story describes: the item leaves
+> the list and the badge on the next fetch.
 
 Error and edge cases:
 
@@ -293,12 +309,20 @@ Expected behavior:
 - Created when eMoney plan `asOf` changes since the client's last acknowledged sync.
 - Informational — dismissible; `actionLabel` optional.
 - Shown only when `planning_enabled` is true.
-- Lower priority than **AR-04**–**AR-07** in sort order.
+- Lower priority than **AR-05**–**AR-07** in sort order.
 - Does not block other alerts.
 
 Error and edge cases:
 
 - Client dismisses — `status` becomes `dismissed`; not recreated until next plan `asOf` change.
+
+> **Not built 2026-09-12 — the trigger has no source.** "Created when eMoney plan `asOf` changes since
+> the client's last acknowledged sync" needs a plan-level `asOf` to compare, and the eMoney `Plan`
+> middleware reads does not carry one. The available substitute is the nightly sync timestamp, which
+> changes on every pass whether or not the plan did — so the notice would fire daily with nothing
+> behind it, which is the placeholder task **NFR-05** rules out and the fastest way to teach a client
+> to ignore the bell. The story stands; it needs a trigger from discovery, and the alert type stays
+> declared-but-not-emitted in the contract so clients tolerate its absence.
 
 Integrations
 - eMoney plan sync via Salesforce ([08-planning/salesforce.md](/05-specs/08-planning/05-contracts/salesforce/)).

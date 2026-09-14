@@ -2,9 +2,9 @@
 title: "E06 Insights & Commentary — Specification"
 ---
 
-> Scope: Firm market commentary and educational content from an external insights feed — list, detail, Home teaser; same feed for all clients.  
+> Scope: Firm market commentary and educational content from an external insights feed — list, Home teaser, and a WebView on the firm's own article page; same feed for all clients.  
 > Source trail: Requirements draft · RSS research notes · Workshop 4 (external) · [data-model.md §6](/03-data/data-model/) · [ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane) · [ADR-017](/01-constitution/constitution/#adr-017--insights-v1--rsswebsite-feed)
-> Spec version: 1.0.0 · Last updated: July 17, 2026  
+> Spec version: 1.0.0 (Unreleased changes pending) · Last updated: August 27, 2026  
 > Discovery package: [01-overview.md](/05-specs/06-insights/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -12,7 +12,9 @@ Stories carry MoSCoW tags; definitions in [specs README](/05-specs/readme/#mosco
 
 Naming: Screen title **Insights & Commentary**. API and flags use `insights` / `insights_enabled`.
 
-Contracts: [OpenAPI](/05-specs/06-insights/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. External feed is provider-agnostic via a **standardized feed document** mapped by adapters (RSS/Atom or JSON Feed): [feed.md](/05-specs/06-insights/05-contracts/feed/). Global integration: [insights-feed.md](/04-integrations/insights-feed/). ---
+Contracts: [OpenAPI](/05-specs/06-insights/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. External feed is provider-agnostic via a **standardized feed document** mapped by adapters (RSS/Atom or JSON Feed): [feed.md](/05-specs/06-insights/05-contracts/feed/). Global integration: [insights-feed.md](/04-integrations/insights-feed/).
+
+---
 
 ## Non-functional requirements
 
@@ -51,12 +53,10 @@ Expected behavior:
 
 - Entry: **More → Insights & Commentary** (not a bottom tab). Available only when effective flag `insights_enabled` is true ([03-configuration CFG-04](/05-specs/03-configuration/02-specify/#cfg-04--publish-the-domain-option-catalog)). When false, the More row is omitted.
 - `GET /api/v1/insights` returns paginated **published** `InsightArticle` items for all clients (no per-client filter). Drafts and archived items are excluded.
-- Each card shows: **tag** (when present), **title**, **excerpt**, **author_name**, **published_at** (and thumbnail when present).
-- Tapping a card opens detail:
-  - If `bodyHtml` is present → render in-app (sanitized HTML).
-  - Else if `bodyUrl` is present → open in-app WebView of that URL.
+- Each card shows: **tag** (when present), **title**, **excerpt** (when present), **author_name**, **published_at** (and thumbnail when present). A card carrying only title, author, date and thumbnail is complete — see the partial-article rule below.
+- Tapping a card opens the article in an **in-app WebView** on `bodyUrl`, which every card carries.
   - System browser only as fallback when WebView cannot load.
-- Author display: **author_name** is required on cards; **author_role** is shown on detail when provided by the feed.
+- Author display: **author_name** is required on cards. **author_role** is never sent — no feed format this delivery adapts publishes it, and with the detail route gone there is no surface that would show it.
 - Content is not client-specific — same catalog for every household with the flag on.
 - New articles appear without an app store update: middleware pulls the external feed through the Insights feed adapter ([feed.md](/05-specs/06-insights/05-contracts/feed/)); freshness is on screen open plus cache TTL (**NFR-02**). Pull-to-refresh on the list is supported.
 - Empty feed: empty state copy **No articles available** — not lorem ipsum or fake advice.
@@ -66,7 +66,7 @@ Error and edge cases:
 
 - `insights_enabled` false — Insights not reachable; deep links fall back to Home.
 - Upstream feed unavailable and no cache — empty state with retry; do not crash the More hub.
-- Partial article (title + url, no excerpt) — middleware synthesizes excerpt from title or first text field per [feed.md](/05-specs/06-insights/05-contracts/feed/); never invent market claims.
+- Partial article (title + url, no excerpt) — middleware derives an excerpt from the item body when that body is prose, and **omits the field entirely when it is not**; never invent market claims.
 - Broken `thumbnailUrl` — omit image; keep text card.
 - Unauthenticated — Insights not available; present login.
 - Impersonation — same firm-wide feed as the client.
@@ -88,7 +88,8 @@ Depends on: IC-01 data contract; Home shell ([04-home](/05-specs/04-home/01-over
 
 Expected behavior:
 
-- Home section **Latest Insights** shows a maximum of **2** published articles from `home.insights_preview` with the same card fields as **IC-01**. Sort: featured articles (`is_featured` true) first, then by `published_at` descending. Do not invent filler when fewer than two articles exist.
+- Home section **Latest Insights** shows a maximum of **2** published articles from `home.insightsPreview` with the same card fields as **IC-01**. Sort: featured articles (`is_featured` true) first, then by `published_at` descending. Do not invent filler when fewer than two articles exist.
+  - **With an RSS source there is no featured article.** RSS carries no equivalent of `featured`, so the sort degenerates to `published_at` descending and the first clause never fires. Recorded because the alternative is someone reading the rule, seeing date order, and hunting a sorting defect that is not there. The clause stands for a JSON Feed or CMS source that does publish the field ([feed.md](/05-specs/06-insights/05-contracts/feed/) §4).
 - **View all** (or section header) navigates to Insights & Commentary (**IC-01**).
 - Section hidden when `insights_enabled` is false **or** there are zero published articles.
 - Feed outage must not break Home (**NFR-03**).

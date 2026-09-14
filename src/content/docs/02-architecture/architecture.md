@@ -37,7 +37,7 @@ This file is the **systems SoT** for how the portal is put together. It is not t
 | Product vision, personas, pilot bar | [prd.md](/product/prd/) | Summarizes only what the system must support |
 | Why a decision exists | [constitution](/01-constitution/constitution/) (ADRs) | Applies Accepted decisions; does not invent new ones |
 | Entities and Salesforce field maps | [data-model.md](/03-data/data-model/) | Names entities in context; never invents API names |
-| How Okta / SF / vault / Azure connect | [04-integrations/](/04-integrations/readme/) | Points at contracts; does not redefine sequences or credentials |
+| How Auth0 / SF / vault / Azure connect | [04-integrations/](/04-integrations/readme/) | Points at contracts; does not redefine sequences or credentials |
 | User-visible behaviour, errors, pack NFRs | `05-specs/*/02-specify.md` | Domain tables here are **orientation** — specify wins on conflict |
 | Request/response shapes | `05-specs/*/05-contracts/` (OpenAPI) | §7 is an index only — OpenAPI wins on conflict |
 | Cross-cutting security posture | This doc §9 | Specs add story-level detail (e.g. E02); they must not soften §9 |
@@ -45,7 +45,7 @@ This file is the **systems SoT** for how the portal is put together. It is not t
 | Cross-cutting data plane (tiers, NW formula, dual AA, flags) | This doc §2 | Packs consume these rules; Planning/Portfolio specify edge cases |
 | Stack versions, CI/CD, cost | [tech-spec-proposal.md](/06-engineering/tech-spec-proposal/) (Proposed guideline) → Phase B `tech-spec.md` after stack lock | Explains constraints; does not pin SKUs |
 
-Rule of thumb: If the question is *“what does the client see and accept?”* → specify. If it is *“which system is allowed to hold or compute this?”* → architecture (and ADRs). If it is *“how do we call Okta / Salesforce / vault?”* → integrations.
+Rule of thumb: If the question is *“what does the client see and accept?”* → specify. If it is *“which system is allowed to hold or compute this?”* → architecture (and ADRs). If it is *“how do we call Auth0 / Salesforce / vault?”* → integrations.
 
 Intentionally not expanded here: per-screen acceptance demos, MoSCoW story lists, OpenAPI schemas, sprint plans, and Azure SKUs. Those belong in packs, contracts, delivery, or Phase B.
 
@@ -57,10 +57,10 @@ OnePoint’s Phase 1 client portal is a **mobile-first** experience for invited 
 
 | Layer | Technology / party | Responsibility |
 |---|---|---|
-| Client apps | React Native (iOS / Android) — Neopix | Present gated domains; authenticate via Okta; call middleware only |
+| Client apps | React Native (iOS / Android) — Neopix | Present gated domains; authenticate via Auth0; call middleware only |
 | Middleware | API + sync jobs on OnePoint Azure — Neopix | AuthZ, Salesforce sync/cache, invites, flags, domain aggregates, adapters |
 | CRM / config | Salesforce + LWC — Callaway | Person Accounts, preferences, invite action, advisor preview |
-| Identity | Okta — OnePoint IT | Client IdP; admin principals for support impersonation |
+| Identity | Auth0 — OnePoint IT | Client IdP; admin principals for support impersonation |
 | Hosting | OnePoint Azure / GitHub / stores | Runtime, repos, and distribution OnePoint owns |
 
 Upstream portfolio and planning systems (**Orion**, **eMoney**) feed **Salesforce** on a firm-owned cadence. Middleware never becomes a second integration hub for those platforms in this delivery: it reads Tier A from Salesforce, and reaches vault, insights feed, and scheduling only through replaceable adapters.
@@ -73,7 +73,7 @@ flowchart TB
     end
 
     subgraph auth["Auth"]
-        Okta[Okta]
+        Auth0[Auth0]
     end
 
     subgraph neopix["Neopix"]
@@ -109,11 +109,11 @@ flowchart TB
     Orion -->|daily| SF
     EMoney -->|daily| SF
 
-    iOS --> Okta
-    Android --> Okta
+    iOS --> Auth0
+    Android --> Auth0
     iOS --> MW
     Android --> MW
-    Okta --> MW
+    Auth0 --> MW
 
     SyncJob -->|REST| SF
     SyncJob --> Cache
@@ -126,7 +126,7 @@ flowchart TB
     LWC --> SF
     LWC -.->|preview| MW
     Invite --> MW
-    MW --> Okta
+    MW --> Auth0
 ```
 
 Explicitly out of Neopix SOW this delivery: live Orion Connect from middleware, direct eMoney Tier B API reads for planning facts, and an Orion holdings staging/Redshift path as middleware ingest. Those remain firm or future-scope decisions ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)).
@@ -143,9 +143,11 @@ The middleware data plane is designed so the mobile app has **one** trusted API,
 |:---:|---|---|
 | A | Salesforce (REST sync into middleware cache) | Identity, accounts, balances, holdings/performance when present, team, feature flags, invites; planning facts as eMoney→SF lands |
 | B | eMoney API (direct) | **Out of SOW** — institution link/relink via eMoney-hosted WebView only; planning display facts arrive through Salesforce |
-| C | Orion holdings feed (API / staging / Redshift) | **Out of SOW** — holdings and performance are consumed only when present in Salesforce Tier A |
+| C | Orion API (scheduled pull into middleware) | **In SOW since [ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data)** (25 Aug change order) — holdings and account performance pulled daily by `OrionSyncWorker`; batch only, never on the request path |
 
-If holdings or performance rows are absent in Salesforce, middleware returns an empty list or marks fields `unavailable`. Neopix does not invent figures and does not call Orion Connect to “fill the gap” ([ADR-003](/01-constitution/constitution/#adr-003--no-orion-connect-api-in-neopix-scope), [ADR-024](/01-constitution/constitution/#adr-024--holdings--orion-performance-source)).
+If holdings or performance rows are absent from **both** sources, middleware returns an empty list or marks fields `unavailable`. Neopix does not invent figures, and it does not make an unscheduled Orion call to “fill the gap” on a request ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data), [ADR-024](/01-constitution/constitution/#adr-024--holdings--orion-performance-source)). On a partial pull or an Orion outage, serve the last good snapshot with an explicit `data_as_of` rather than a blank.
+
+**Until shadow ingest confirms the two sources agree, Salesforce remains the served value.** The Orion projection is stored and compared, not rendered ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data)).
 
 ### Daily path
 
@@ -158,7 +160,7 @@ flowchart LR
     API --> Vault & Feed & Calendly
 ```
 
-Salesforce is expected to complete its Orion/eMoney sync jobs on a daily cycle (target window after ~7 AM ET). Middleware then refreshes its cache on a schedule aligned to that window. Environments: `dev` (fixtures and local mocks), `staging` (SF sandbox + non-prod Okta), `prod` (live dependencies after security gates in §9.9).
+Salesforce is expected to complete its Orion/eMoney sync jobs on a daily cycle (target window after ~7 AM ET). Middleware then refreshes its cache on a schedule aligned to that window. Environments: `dev` (fixtures and local mocks), `staging` (SF sandbox + non-prod Auth0), `prod` (live dependencies after security gates in §9.9).
 
 | Degradation | Client-visible behaviour |
 |---|---|
@@ -207,16 +209,16 @@ Clear ownership keeps discovery decisions enforceable in delivery. Neopix builds
 
 | Party | Owns |
 |---|---|
-| Neopix | Middleware and mobile applications; Phase 1 Figma; Salesforce→middleware sync; Okta wiring inside middleware; vault, insights-feed, and scheduling adapters |
+| Neopix | Middleware and mobile applications; Phase 1 Figma; Salesforce→middleware sync; Auth0 wiring inside middleware; vault, insights-feed, and scheduling adapters |
 | Callaway | Salesforce field map, LWC surfaces, preference objects, invite-to-portal action |
-| OnePoint | Accuracy of data in Salesforce; vault and feed product access; Azure subscription; Okta tenant; GitHub; App Store / Play accounts |
+| OnePoint | Accuracy of data in Salesforce; vault and feed product access; Azure subscription; Auth0 tenant; GitHub; App Store / Play accounts |
 
 | Asset | Owner |
 |---|---|
 | Middleware runtime | OnePoint Azure |
 | Mobile repository | OnePoint GitHub |
 | Salesforce metadata | Callaway Bitbucket |
-| Okta tenant | OnePoint IT |
+| Auth0 tenant | OnePoint IT |
 
 The full SOW boundary is [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-integration-boundary). Hosting obligations (Key Vault, TLS, environments) are in [azure-hosting.md](/04-integrations/azure-hosting/). Concrete runtime recommendations (not locked): [tech-spec-proposal.md](/06-engineering/tech-spec-proposal/). Pin SKUs and versions in Phase B `tech-spec.md` after stack lock.
 
@@ -243,7 +245,7 @@ Personas, milestones, and product in/out of scope live in [prd.md](/product/prd/
 
 | Component | What it does in this delivery |
 |---|---|
-| Mobile (React Native) | Authenticates with Okta OIDC (authorization code + PKCE; MFA not enforced). Talks only to middleware. Gates UI from `/me` flags. Shows **data as of** on financial screens. Opens eMoney WebView for institution-first link/relink ([ADR-040](/01-constitution/constitution/#adr-040--institution-first-emoney-linking)). Manual held-away entry and nickname write-back are Won't. |
+| Mobile (React Native) | Authenticates with Auth0 OIDC (authorization code + PKCE; MFA not enforced). Talks only to middleware. Gates UI from `/me` flags. Shows **data as of** on financial screens. Opens eMoney WebView for institution-first link/relink ([ADR-040](/01-constitution/constitution/#adr-040--institution-first-emoney-linking)). Manual held-away entry and nickname write-back are Won't. |
 | Middleware (Neopix) | Validates JWTs and scopes every domain call; runs Salesforce sync into cache; provisions invites; resolves effective flags; computes net worth, dual allocations, and Action Required; fronts vault, feed, and scheduling through ports. |
 | Salesforce (Callaway) | Holds the field map and preference model; hosts LWC config and client-view preview; fires invite to middleware. |
 | Upstream (OnePoint-owned) | Orion and eMoney sync into Salesforce. Neopix does not hold Orion Connect or Tier B eMoney read credentials for this delivery. |
@@ -252,33 +254,33 @@ Personas, milestones, and product in/out of scope live in [prd.md](/product/prd/
 
 ## 5. Identity
 
-Access is **invite-only**. Advisors create or select a Person Account in Salesforce and invite the client to the portal. Middleware provisions the Okta user, maps `idp_subject` to the client record, and validates every subsequent mobile API call with a Bearer token.
+Access is **invite-only**. Advisors create or select a Person Account in Salesforce and invite the client to the portal. Middleware provisions the Auth0 user, maps `idp_subject` to the client record, and validates every subsequent mobile API call with a Bearer token.
 
 ```mermaid
 sequenceDiagram
     participant Adv as Advisor SF
     participant SF as Salesforce
     participant MW as Middleware
-    participant Okta as Okta
+    participant Auth0 as Auth0
     participant App as Mobile
 
     Adv->>SF: Invite to portal
     SF->>MW: POST /invites
-    MW->>Okta: Create user + email
+    MW->>Auth0: Create user + email
     MW->>MW: Map idp_subject ↔ ClientUser
 
-    App->>Okta: Login PKCE
+    App->>Auth0: Login PKCE
     App->>MW: Bearer token
-    MW->>Okta: Validate JWT
+    MW->>Auth0: Validate JWT
     MW->>SF: last_login_at
     MW->>App: Scoped data from cache
 ```
 
-Normative IdP and story detail: [okta.md](/04-integrations/okta/) · [E02 Users](/05-specs/02-users/02-specify/).
+Normative IdP and story detail: [auth0.md](/04-integrations/auth0/) · [E02 Users](/05-specs/02-users/02-specify/).
 
 Advisor preview. Salesforce LWC calls `POST /api/v1/config/preview-session`, then iframes the returned `previewUrl` (Neopix-hosted web client). Same `/api/v1` APIs and effective flags as the real household; book-scoped only. Detail and delivery phasing: [ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface) · [E03](/05-specs/03-configuration/02-specify/).
 
-Login-as-client is for Okta admin principals only (audited `AdminImpersonationSession`, 60-minute idle end). It does not replace advisor LWC preview. No standalone admin SPA ([ADR-006](/01-constitution/constitution/#adr-006--all-advisor-and-admin-configuration-in-salesforce)).
+Login-as-client is for Auth0 admin principals only (audited `AdminImpersonationSession`, 60-minute idle end). It does not replace advisor LWC preview. No standalone admin SPA ([ADR-006](/01-constitution/constitution/#adr-006--all-advisor-and-admin-configuration-in-salesforce)).
 
 ---
 
@@ -325,9 +327,9 @@ These Accepted ADRs are the load-bearing decisions behind the diagrams above. Fu
 |---|---|
 | [ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane) | Mobile calls middleware only — no direct Salesforce, Orion, or eMoney APIs from the app |
 | [ADR-002](/01-constitution/constitution/#adr-002--salesforce-tier-a-default-source) | Salesforce is the default Tier A ingest for middleware |
-| [ADR-003](/01-constitution/constitution/#adr-003--no-orion-connect-api-in-neopix-scope) | No Orion Connect credentials or live Connect calls in Neopix runtime |
+| [ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data) | Orion API supplements Salesforce — scheduled batch pull only, never on the request path (supersedes ADR-003) |
 | [ADR-004](/01-constitution/constitution/#adr-004--daily-data-cadence-and-data-as-of) | Daily sync cadence; financial UI shows data as of |
-| [ADR-007](/01-constitution/constitution/#adr-007--okta-invite-via-middleware) | Portal invite path is Salesforce → middleware → Okta |
+| [ADR-007](/01-constitution/constitution/#adr-007--okta-invite-via-middleware) | Portal invite path is Salesforce → middleware → Auth0 |
 | [ADR-008](/01-constitution/constitution/#adr-008--middleware-on-onepoint-azure) | Middleware runs on OnePoint-owned Azure |
 
 ---
@@ -336,7 +338,7 @@ These Accepted ADRs are the load-bearing decisions behind the diagrams above. Fu
 
 This section is the **source of truth for security posture in this delivery**: trust boundaries, authentication and authorization obligations, session and impersonation controls, compensating controls for Accepted risk ADRs, logging and ops signals, and gates before real client data or store submission.
 
-Supporting detail (without redefining this baseline): [okta.md](/04-integrations/okta/) · [azure-hosting.md](/04-integrations/azure-hosting/) · [data classification](/03-data/data-model/#data-classification--handling) · [E02](/05-specs/02-users/02-specify/).
+Supporting detail (without redefining this baseline): [auth0.md](/04-integrations/auth0/) · [azure-hosting.md](/04-integrations/azure-hosting/) · [data classification](/03-data/data-model/#data-classification--handling) · [E02](/05-specs/02-users/02-specify/).
 
 ### 9.1 Deferred (intentional)
 
@@ -356,27 +358,27 @@ Secrets and financial authority stay off the device. The mobile app holds only s
 ```mermaid
 flowchart LR
   Device[Device — tokens in Keychain / Keystore] -->|HTTPS + JWT| MW[Middleware + Key Vault]
-  MW --> Okta & SF & Vault & Feed
+  MW --> Auth0 & SF & Vault & Feed
 ```
 
 | Zone | May hold | Must not hold |
 |---|---|---|
-| Device | Access and refresh tokens in Keychain / Keystore; on-screen DTOs | Salesforce passwords, Okta Admin API secrets, vault API secrets, Orion credentials |
+| Device | Access and refresh tokens in Keychain / Keystore; on-screen DTOs | Salesforce passwords, Auth0 Admin API secrets, vault API secrets, Orion credentials |
 | Middleware | Validated JWT claims; Salesforce sync cache; short-lived vault download URLs; secrets retrieved from Key Vault | Long-term document binaries; invented financial figures |
 | Salesforce | CRM and Tier A financial facts; portal flags; invite triggers | Mobile refresh tokens; vault document binaries |
-| Okta | User directory and authentication sessions | Financial account payloads |
+| Auth0 | User directory and authentication sessions | Financial account payloads |
 
 ### 9.3 AuthN / AuthZ
 
 | Control | Obligation |
 |---|---|
-| Client authentication | Okta OIDC authorization code + PKCE; MFA is not enforced for the client app this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
+| Client authentication | Auth0 OIDC authorization code + PKCE; MFA is not enforced for the client app this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
 | JWT validation | Every mobile API call verifies signature, `iss`, `aud`, and `exp`, then maps `sub` to `ClientUser` |
 | Opaque errors | Login, forgot-password, and disabled/removed paths must not enumerate accounts (E02 NFR-07) |
 | Household authorization | Domain APIs are scoped to the authenticated Person Account’s CRM parent tree — no cross-parent access |
 | Account visibility | Household-wide Orion financial accounts under that parent ([ADR-026](/01-constitution/constitution/#adr-026--householding-and-account-privacy)); compensating controls in §9.5 |
 | Advisor preview | Household-scoped preview token; web surface only ([ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface)) |
-| Admin access | Distinct Okta admin principals ([okta §6](/04-integrations/okta/#6-claims--role-model)); never provisioned through the client invite path |
+| Admin access | Distinct Auth0 admin principals ([okta §6](/04-integrations/auth0/#6-claims--role-model)); never provisioned through the client invite path |
 | Salesforce sync user | Read-only ingest; write-back limited to fields listed in E02 and pack contracts (invite, login, legal, profile proposal) |
 
 ### 9.4 Sessions & impersonation
@@ -388,17 +390,17 @@ flowchart LR
 | Impersonation idle | Middleware ends the session after **60 minutes** (AD-04) |
 | Token storage | Keychain / Keystore only — never AsyncStorage, application logs, or crash reports (NFR-03) |
 
-Impersonation is authorized in middleware after admin JWT validation — it is **not** an Okta “act-as” token swap. Audit rows retain admin, client, start, and end timestamps for at least two years unless compliance requires longer (AD-01, AD-03–05, NFR-06).
+Impersonation is authorized in middleware after admin JWT validation — it is **not** an Auth0 “act-as” token swap. Audit rows retain admin, client, start, and end timestamps for at least two years unless compliance requires longer (AD-01, AD-03–05, NFR-06).
 
 ### 9.5 Compensating controls (Accepted risk ADRs)
 
-MFA off ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)). This delivery relies on invite-only provisioning, OnePoint-owned Okta password policy, Explicit Off MFA on the client Okta application (an unexpected MFA challenge is treated as misconfiguration — there is no in-app MFA UX), revoke-all on security events (C-26), and opaque authentication errors. Risk acceptance: OnePoint security (with Neopix).
+MFA off ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)). This delivery relies on invite-only provisioning, OnePoint-owned Auth0 password policy, Explicit Off MFA on the client Auth0 application (an unexpected MFA challenge is treated as misconfiguration — there is no in-app MFA UX), revoke-all on security events (C-26), and opaque authentication errors. Risk acceptance: OnePoint security (with Neopix).
 
 Household-wide account visibility ([ADR-026](/01-constitution/constitution/#adr-026--householding-and-account-privacy)). Authorization remains limited to the authenticated person’s CRM parent tree; multi-household / spouse identity switch is Won't (C-22); per-person FAR filtering waits for compliance rules in a later phase; full SSN/TIN never appears on the mobile API. Risk acceptance: OnePoint compliance.
 
 ### 9.6 Logging (must not)
 
-Do not log access tokens, refresh tokens, passwords, full SSN/TIN, vault API secrets, or Okta Admin API secrets. Truncate email and phone in logs and metrics.
+Do not log access tokens, refresh tokens, passwords, full SSN/TIN, vault API secrets, or Auth0 Admin API secrets. Truncate email and phone in logs and metrics.
 
 ### 9.7 Ops signals (required; vendor Phase B)
 
@@ -416,7 +418,7 @@ Neopix must emit operational signals even before an APM vendor is chosen: authen
 | Vault download URL replay | Short-lived URLs with refresh on expiry |
 | Account enumeration via login | Opaque authentication errors |
 | Invented balances for demos | Forbidden — fixtures, empty lists, or `unavailable` only |
-| Accidental MFA challenge in the app | Treat as Okta misconfiguration; no MFA UX this delivery |
+| Accidental MFA challenge in the app | Treat as Auth0 misconfiguration; no MFA UX this delivery |
 | Orion credential sprawl into middleware | Forbidden by ADR-003 |
 
 ### 9.9 Before real client data / store
@@ -424,7 +426,7 @@ Neopix must emit operational signals even before an APM vendor is chosen: authen
 Build may proceed on fixtures ([READY.md](/ready/)). The following must be true before production client data or store submission:
 
 - [ ] Application secrets live in Key Vault (or OnePoint-approved equivalent) — never in git  
-- [ ] Client Okta MFA-off policy and admin group/claim are configured ([okta §6](/04-integrations/okta/#6-claims--role-model))  
+- [ ] Client Auth0 MFA-off policy and admin group/claim are configured ([okta §6](/04-integrations/auth0/#6-claims--role-model))  
 - [ ] Middleware storage/cache model has been shared with OnePoint for security review  
 - [ ] All middleware endpoints use TLS; secret-dependent paths fail closed if Key Vault is unavailable  
 - [ ] Impersonation audit sink is writable and retained at least two years  
@@ -474,7 +476,7 @@ Interactive GETs read middleware projections (PostgreSQL). Salesforce bulk I/O s
 
 ### 10.3 Resilience
 
-When Okta, Salesforce, vault, or the insights feed fails, the product stays trustworthy:
+When Auth0, Salesforce, vault, or the insights feed fails, the product stays trustworthy:
 
 - Missing secrets or Key Vault unavailability → fail closed on secret-dependent paths (§9.9).
 - Upstream outage → retryable error, omit section, or `unavailable` — never fabricate balances, allocation, performance, or plan figures.
@@ -491,7 +493,7 @@ Crash reporting on mobile before store submission. Vendor/SKU selection is Phase
 
 Pilot cohort size ([prd §5.1](/product/prd/#51-pilot-definition-of-done) — on the order of several invited households) is a go-live gate, not the architecture ceiling.
 
-Design target: support growth to about **100,000** enabled client users (Okta-backed `ClientUser` / invited portal population) and corresponding household read traffic without a structural rewrite of the Phase 1 data plane (mobile → middleware → PostgreSQL projections; Salesforce Tier A sync on a worker; household-scoped AuthZ).
+Design target: support growth to about **100,000** enabled client users (Auth0-backed `ClientUser` / invited portal population) and corresponding household read traffic without a structural rewrite of the Phase 1 data plane (mobile → middleware → PostgreSQL projections; Salesforce Tier A sync on a worker; household-scoped AuthZ).
 
 | Design rule | Why |
 |---|---|

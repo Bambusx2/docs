@@ -2,17 +2,19 @@
 title: "E05 Your Team — Specification"
 ---
 
-> Scope: Client-facing advisory team from Salesforce — browse, call, email, Home preview, optional scheduling (Calendly adapter).  
+> Scope: Client-facing advisory team from Salesforce — browse, call, email, Home preview. Scheduling moved to V2 (**MT-03**).  
 > Source trail: Requirements draft · Workshops 1, 3 (external) · [data-model.md §7](/03-data/data-model/) · [ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane) · [ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)
-> Spec version: 1.0.0 · Last updated: July 17, 2026  
+> Spec version: 1.0.0 (Unreleased changes pending) · Last updated: August 27, 2026  
 > Discovery package: [01-overview.md](/05-specs/05-my-team/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
 Stories carry MoSCoW tags; definitions in [specs README](/05-specs/readme/#moscow). Story bodies follow the index order. Each story is independently deliverable; **Depends on** does not expand acceptance. Client acceptance demo: [01-overview.md §8](/05-specs/05-my-team/01-overview/#8-acceptance-demo).
 
-Naming: Screen title **Your Team**. API routes use `/team` and flags `team_enabled` / `team_scheduling`. Only **client-facing** Account Team members appear — back-office / operations staff are excluded.
+Naming: Screen title **Your Team**. API routes use `/team`; the live flag is `team_enabled`. Only **client-facing** Account Team members appear — back-office / operations staff are excluded. `team_scheduling` stays in the CFG-04 catalogue as a V2 key and is platform-off for this delivery.
 
-Contracts: [OpenAPI](/05-specs/05-my-team/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/). Scheduling port (Calendly adapter): [scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/). Global integration: [calendly.md](/04-integrations/calendly/). ---
+Contracts: [OpenAPI](/05-specs/05-my-team/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/). Scheduling port — [scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/) and [calendly.md](/04-integrations/calendly/) — is **V2** and not built in this delivery.
+
+---
 
 ## Non-functional requirements
 
@@ -30,7 +32,7 @@ Contracts: [OpenAPI](/05-specs/05-my-team/05-contracts/openapi/) is the machine-
 |:---|:---|:---|:---|---:|
 | [MT-01](#mt-01--browse-and-reach-my-advisory-team) | Client | Browse and reach my advisory team | Must | 3 |
 | [MT-02](#mt-02--see-my-team-on-home) | Client | See my team on Home | Must | 1 |
-| [MT-03](#mt-03--schedule-a-meeting-with-my-team) | Client | Schedule a meeting with my team | Must | 6 |
+| [MT-03](#mt-03--schedule-a-meeting-with-my-team) | Client | Schedule a meeting with my team | Won't | 6 |
 | [MT-04](#mt-04--chat-with-my-advisory-team) | Client | Chat with my advisory team | Won't | 20 |
 | [MT-05](#mt-05--refer-a-friend-or-share-advisor-contact) | Client | Refer a friend or share advisor contact | Won't | 3 |
 | [MT-06](#mt-06--see-advisor-activity-feed) | Client | See advisor activity feed | Won't | 8 |
@@ -50,8 +52,9 @@ Expected behavior:
 
 - Entry: **More → Your Team** (not a bottom tab).
 - The screen is available only when effective flag `team_enabled` is true ([03-configuration CFG-04](/05-specs/03-configuration/02-specify/#cfg-04--publish-the-domain-option-catalog)). When false, the More row is omitted (not an empty shell).
-- `GET /api/v1/team` returns the household’s client-facing `TeamMember[]` from Salesforce `AccountTeamMember` on the parent Client Account ([data-model.md §7.1](/03-data/data-model/)).
-- Each card shows: **display_name** (SF `User.Name` — full name), **role** (SF `AccountTeamMember.TeamMemberRole` string), and avatar (**photo_url** when usable, otherwise computed **initials**).
+- `GET /api/v1/team` returns the household’s client-facing `TeamMember[]` for the **parent** Client Account ([data-model.md §7.1](/03-data/data-model/)). Membership is **not** read from `AccountTeamMember`: it resolves through the Account's **Related Division** and the Public Group whose name matches it, inside the Apex resource ([salesforce.md §2.1](/05-specs/05-my-team/05-contracts/salesforce/)). Middleware consumes the resolved list.
+- Each card shows **display_name** (SF `User.Name` — full name), which is always present. **role** (SF `AccountTeamMember.TeamMemberRole`) is shown **when Salesforce supplies it**; a card renders without the line rather than showing a placeholder. Avatar is **photo_url** when usable, otherwise computed **initials** when the name allows one.
+- Only `id`, `sfUserId`, `displayName`, `email`, `isPrimary` and `sortOrder` are required on the wire ([openapi.yaml](/05-specs/05-my-team/05-contracts/openapi/)). The Callaway resource supplies `userId`, `name`, `isPrimary`, `email` and `phone`; middleware does not invent the rest, so role, split names and initials are omitted when absent rather than filled in.
 - Members are ordered by `sort_order` ascending. Ties: `is_primary` first, then `display_name` A–Z.
 - Only members with `is_active` = true **and** a client-facing role are returned. Members with `role_type` = `operations`, or that fail the firm client-facing filter in [salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/), are excluded.
 - **Call** launches the native dialer via `tel:` using `TeamMember.phone` when phone is present. When phone is missing, Call is hidden (Email remains).
@@ -69,8 +72,8 @@ Error and edge cases:
 
 Salesforce:
 
-- Source: `AccountTeamMember` on parent Account → `User` (name, email, phone, photo, `IsActive`).
-- Required for ordered UX: `Sort_Order__c`, `Is_Primary__c` on AccountTeamMember. Until deployed, middleware sorts primary-first then name and sets `sort_order` synthetically for the response ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)).
+- Source: `Account.Related_Division__c` on the parent Account → the matching Public Group → `User` (name, email, phone, photo). Primary advisor is `Related_Division__r.OwnerId`. Only active Users, only direct group members ([salesforce.md §2.1](/05-specs/05-my-team/05-contracts/salesforce/)). The resolution is Callaway's, inside the Apex resource.
+- Required for ordered UX: `Sort_Order__c`, `Is_Primary__c` on the returned member. Until deployed, middleware sorts primary-first then name and sets `sort_order` synthetically for the response ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)).
 - Client-facing filter: Firm configures which `TeamMemberRole` / `Role_Type__c` / `Mobile_Client_Facing__c` values are client-facing; operations staff never appear.
 - Middleware does not write Account Team records for this story.
 
@@ -87,7 +90,7 @@ Depends on: MT-01 data contract (`TeamMember`); Home shell from [04-home](/05-sp
 
 Expected behavior:
 
-- Home section **Your Team** shows up to **3** members from `home.team_preview` — first by the same sort rules as **MT-01**.
+- Home section **Your Team** shows up to **3** members from `home.teamPreview` — first by the same sort rules as **MT-01**.
 - Each preview row: display name, role, avatar/initials (same fields as the full list).
 - **View all** navigates to the Your Team screen (**MT-01**).
 - Section is hidden when `team_enabled` is false **or** the team list is empty (no empty Home card).
@@ -106,39 +109,7 @@ Salesforce:
 
 ### MT-03 — Schedule a meeting with my team
 
-MoSCoW: Must  
-As a client who wants a meeting  
-I want to schedule time with a team member from Your Team or Home  
-So that I do not hunt for a booking link outside the app.
-
-Depends on: MT-01 (team cards). Home Schedule shortcut also depends on Home quick actions ([04-home](/05-specs/04-home/01-overview/)).
-
-Expected behavior:
-
-- Available only when effective flag `team_scheduling` is true. When false: hide **Schedule** on cards and hide the Home **Schedule** quick action; Call/Email from **MT-01** remain when `team_enabled` is true.
-- On each team card, **Schedule** appears only when `schedulingAvailable` is true (≥1 active meeting offer from the SchedulingProvider).
-- Opens a provider-agnostic HTTPS **`schedulingUrl`** in deep-link / in-app WebView ([ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)). The adapter is **Calendly** ([scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/)); meeting medium (Zoom vs phone) is configured in the provider, not in OnePoint. Mobile does not call provider APIs or embed provider SDKs.
-- Offers come from `GET /api/v1/team/{memberId}/meeting-types` ([openapi.yaml](/05-specs/05-my-team/05-contracts/openapi/)).
-- If a member has **one** active offer → open that `schedulingUrl` directly.
-- If a member has **multiple** active offers → present the scheduling sheet (offer names + durations from the API); choosing an offer opens that URL.
-- Footer displays the `providerAttribution` string returned by the API — not a hardcoded provider id in app logic.
-- **Home Schedule** quick action:
-  - Hidden when `team_enabled` or `team_scheduling` is false, or when no member is schedulable.
-  - If **exactly one** member is schedulable → open that member’s scheduling flow (same as tapping Schedule on their card).
-  - If **more than one** member is schedulable → navigate to Your Team so the client chooses whom to schedule with (Schedule affordances visible).
-
-Error and edge cases:
-
-- Member has no offers while flag is on — hide Schedule on that card only.
-- WebView / URL fails to load — show retryable error; do not claim the meeting was booked.
-- Client closes WebView without booking — no app-side confirmation; no Salesforce write required.
-- `team_scheduling` on but `team_enabled` off — team and Schedule are both hidden (team flag wins).
-- Scheduling provider unavailable — treat as 503 / hide Schedule per [scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/).
-
-Salesforce / integrations
-- Who schedules: SF member flag or mapping table ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/), [scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/)). Hide Schedule when not configured ([ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)).
-- Offers: `MeetingType` via SchedulingProvider ([data-model.md §7.2](/03-data/data-model/)); Calendly adapter (API or static URL mode).
-- No meeting outcome written back to Salesforce.
+MoSCoW: Won't — moved to V2; the calendar solution is not finalised. Your Team covers Call and Email only.
 
 ---
 

@@ -50,12 +50,12 @@ Status tracker ([status.md](/04-integrations/status/)) is operational only — b
 | Middleware + mobile + UI/UX (Figma) | Owns | — | Hosts Azure / GitHub / stores |
 | SF → middleware sync | Owns | Field map / objects | SF org, data quality |
 | SF LWC / invite action | Consumes | Owns | — |
-| Okta wiring (middleware) | Owns | — | Tenant |
+| Auth0 wiring (middleware) | Owns | — | Tenant |
 | Orion → SF accuracy | Consumes via SF; reports gaps | May assist (change order) | Owns |
 | eMoney → SF accuracy | Consumes via SF | May assist | Owns |
 | eMoney Vault credentials | Adapter | — | Owns product access |
 | Insights feed URL | Proxy | — | Owns content source |
-| Calendly | Adapter | Optional SF fields | Advisor accounts |
+| Calendar (scheduling) — **V2** | Adapter, deferred | Optional SF fields | Advisor accounts |
 
 ---
 
@@ -64,12 +64,12 @@ Status tracker ([status.md](/04-integrations/status/)) is operational only — b
 | Spec | System | Role this delivery | Pack consumers |
 |---|---|---|---|
 | [salesforce.md](/04-integrations/salesforce/) | Salesforce | Tier A ingest + config + invite trigger | E02–E08, E10 |
-| [okta.md](/04-integrations/okta/) | Okta | Client IdP + invite provisioning | E02 |
+| [auth0.md](/04-integrations/auth0/) | Auth0 | Client IdP + invite provisioning | E02 |
 | [orion.md](/04-integrations/orion/) | Orion (via SF) | Managed AUM / holdings expectations **in SF** | E07, E08 (NW), E04 teaser |
 | [emoney.md](/04-integrations/emoney/) | eMoney (via SF + WebView) | Planning facts + institution link | E08, E04, E10 |
 | [vault.md](/04-integrations/vault/) | eMoney Vault | Documents via `VaultProvider` | E09, E10 |
 | [insights-feed.md](/04-integrations/insights-feed/) | RSS / website | Insights content | E06, E04 |
-| [calendly.md](/04-integrations/calendly/) | Calendly | Scheduling deep-link | E05, E04 |
+| [calendly.md](/04-integrations/calendly/) | Calendar — **V2** | Scheduling deep-link, deferred | E05, E04 |
 | [azure-hosting.md](/04-integrations/azure-hosting/) | Azure (+ stores / GitHub) | Middleware host & release prereqs | E01, E11 |
 | [status.md](/04-integrations/status/) | — | Living blockers tracker | All |
 

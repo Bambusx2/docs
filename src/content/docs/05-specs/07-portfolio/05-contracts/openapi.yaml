@@ -1,11 +1,47 @@
 openapi: 3.1.0
 info:
   title: OnePoint Portfolio API
-  version: 1.0.0
+  version: 2.0.2
   description: |
     Orion-managed AUM portfolio for the authenticated client household.
-    All Portfolio data is Tier A (Salesforce). Not live Orion Connect.
     UI layout is out of contract scope (Figma).
+
+    Sources (ADR-064, 2026-08-25, supersedes ADR-003): balances, accounts and
+    allocation are Salesforce Tier A; holdings and performance are pulled from
+    the Orion API by a scheduled worker. Orion is never called on the request
+    path.
+
+    Version 2.0.2 (2026-09-12) deletes the path
+    GET /api/v1/portfolio/accounts/{accountId}/performance outright, superseding
+    2.0.0's deprecate-in-place of the same operation. It is applying 2.0.1's own
+    rule to a path rather than a member: a deprecation window exists to spare an
+    existing consumer a coordinated deploy, the mobile app is not in production,
+    and no client has called this API. Account performance is served by
+    GET /portfolio/performance?level=account&accountId=..., which served it
+    identically while both paths existed, so nothing is withdrawn but a second
+    spelling. The record of the 1.0.0 shape stays in ../CHANGELOG.md.
+
+    Version 2.0.1 (2026-09-12) deletes byClass from AllocationResponse
+    outright, superseding 2.0.0's deprecate-in-place of the same member. The
+    mobile app is not in production and no consumer reads the field, so the
+    coordinated-deploy argument for retaining it does not apply; and a member
+    that is permanently unavailable invites being "fixed" by populating it.
+    The removal itself stays on the record in ../CHANGELOG.md and in ADR-044's
+    amendment, which is where a decision belongs - not in a response field.
+    Holding.classCode is unaffected: the client removed the allocation card,
+    not the class attribute on a position.
+
+    Version 2.0.0 (2026-09-11) carries the client scope decision confirmed by
+    email on 2026-09-02, and is BREAKING for a client built against 1.0.0:
+      - ytdReturnPct removed from FinancialAccountSummary (P-03, P-04)
+      - byClass no longer required on AllocationResponse; deprecated, always
+        unavailable, never rendered (P-02) - deleted outright at 2.0.1
+      - performance timeframes narrowed to YTD and LAST_YEAR (P-05)
+      - performance gains a household level and a period returnPct (P-05, P-11)
+      - AccountPerformanceResponse renamed PerformanceResponse
+    The project Slack thread reads the other way on all of the above and is not
+    a source for this decision; the 2026-09-02 email governs. See
+    ../02-specify.md "Revision 1.1.0".
 servers:
   - url: https://{host}
     variables:
@@ -18,6 +54,10 @@ paths:
       summary: Portfolio summary for the active household
       description: |
         P-01. Total market value, optional YTD realized G/L when flagged.
+        No YTD performance figure on this payload - removed completely by the
+        client on 2026-09-02, not flag-gated. ytdRealizedGainLoss is a dollar
+        tax figure, not a period return; it is retained pending the one open
+        question in ../02-specify.md P-01.
         Does not include allocation (see GET /portfolio/allocation).
         403 when portfolio_enabled is false.
       security:
@@ -40,10 +80,12 @@ paths:
       tags: [Portfolio]
       summary: Orion asset allocation (household or account)
       description: |
-        P-02. portfolio_orion scope only. Salesforce is the only source.
-        Returns by-category and by-class breakdowns for household (default)
-        or a single managed account. Each dimension status is ready or
-        unavailable.
+        P-02. portfolio_orion scope only. Salesforce Tier A source.
+        Returns the by-category breakdown for household (default) or a single
+        managed account; status is ready or unavailable.
+        Category is the only dimension. Asset Class Allocation was removed by
+        the client on 2026-09-02 and byClass was deleted from the response at
+        2.0.1.
       security:
         - bearerAuth: []
       parameters:
@@ -127,17 +169,34 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/v1/portfolio/accounts/{accountId}/performance:
+  /api/v1/portfolio/performance:
     get:
       tags: [Portfolio]
-      summary: Account performance series / periods
-      description: P-05. Salesforce performance series. Status is ready or unavailable.
+      summary: Performance for the household or one managed account
+      description: |
+        P-05. Orion-sourced performance (scheduled pull, never request-path).
+        Levels: household (default) and account - the client asked for the
+        same experience at both (email 2026-09-02).
+        Timeframes: YTD and LAST_YEAR (Prior Full Year) only. The 1M/3M/6M/1Y/3Y
+        set from 1.0.0 was withdrawn by the same email; an unrecognised
+        timeframe is a 400, not an empty series.
+        returnPct is the period return - the figure the P-11 bar chart plots.
+        Status is ready or unavailable; nothing is fabricated.
+        Mirrors GET /portfolio/allocation in shape.
       security:
         - bearerAuth: []
       parameters:
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [household, account]
+            default: household
         - name: accountId
-          in: path
-          required: true
+          in: query
+          required: false
+          description: Required when level=account.
           schema:
             type: string
             format: uuid
@@ -146,7 +205,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [1M, 3M, 6M, YTD, 1Y, 3Y]
+            enum: [YTD, LAST_YEAR]
             default: YTD
       responses:
         '200':
@@ -154,7 +213,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccountPerformanceResponse'
+                $ref: '#/components/schemas/PerformanceResponse'
+        '400':
+          description: level=account without accountId, or unrecognised timeframe.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -165,7 +230,9 @@ paths:
     get:
       tags: [Portfolio]
       summary: Account holdings list
-      description: P-06. Salesforce holdings. Status is ready or unavailable.
+      description: |
+        P-06. Orion-sourced holdings (scheduled pull, never request-path) per
+        ADR-064. Status is ready or unavailable; rows are never invented.
       security:
         - bearerAuth: []
       parameters:
@@ -220,7 +287,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     UpstreamError:
-      description: Salesforce sync unavailable and no cache.
+      description: Upstream sync (Salesforce or Orion) unavailable and no cache.
       content:
         application/json:
           schema:
@@ -249,7 +316,7 @@ components:
       properties:
         code:
           type: string
-          description: Stable taxonomy code (category or class).
+          description: Stable taxonomy code (Orion asset category).
         label:
           type: string
         weightPct:
@@ -263,7 +330,10 @@ components:
       properties:
         dimension:
           type: string
-          enum: [category, class]
+          enum: [category]
+          description: |
+            Category is the only dimension served. class was removed with
+            byClass at 2.0.1 - see the info block.
         status:
           type: string
           enum: [ready, unavailable]
@@ -277,7 +347,7 @@ components:
           description: Empty when status is not ready.
     AllocationResponse:
       type: object
-      required: [scope, level, dataAsOf, byCategory, byClass]
+      required: [scope, level, dataAsOf, byCategory]
       properties:
         scope:
           type: string
@@ -293,8 +363,6 @@ components:
           type: string
           format: date-time
         byCategory:
-          $ref: '#/components/schemas/AllocationDimension'
-        byClass:
           $ref: '#/components/schemas/AllocationDimension'
     PortfolioSummary:
       type: object
@@ -326,14 +394,20 @@ components:
           type: string
         accountNumberMasked:
           type: string
+          example: '***821'
+          description: |
+            Three trailing digits, never more (ADR-059). Middleware truncates whatever the Salesforce
+            resource sends - it currently answers four - and never widens a mask it receives, so the
+            guarantee holds regardless of what upstream does on any future release.
+
+            The full number is never a display value. It stays server-side, where Orion/eMoney
+            de-duplication matches on it; nothing matches on this field.
         custodianName:
           type: string
         accountType:
           type: string
         marketValue:
           $ref: '#/components/schemas/Money'
-        ytdReturnPct:
-          type: number
         isManaged:
           type: boolean
         dataAsOf:
@@ -405,23 +479,39 @@ components:
           $ref: '#/components/schemas/Money'
         returnPct:
           type: number
-    AccountPerformanceResponse:
+    PerformanceResponse:
       type: object
-      required: [accountId, status, timeframe, dataAsOf]
+      description: |
+        P-05 payload. Renamed from AccountPerformanceResponse at 2.0.0, when
+        performance gained a household level.
+      required: [level, status, timeframe, dataAsOf]
       properties:
+        level:
+          type: string
+          enum: [household, account]
         accountId:
           type: string
           format: uuid
+          description: Present when level=account.
         status:
           type: string
           enum: [ready, unavailable]
         timeframe:
           type: string
-          enum: [1M, 3M, 6M, YTD, 1Y, 3Y]
+          enum: [YTD, LAST_YEAR]
+          description: |
+            YTD = Year to Date. LAST_YEAR = Prior Full Year. These are the only
+            periods the firm reports (client email 2026-09-02).
+        returnPct:
+          type: number
+          description: |
+            Return for the whole period; the figure the P-11 bar chart plots.
+            Absent when status is unavailable - never rendered as zero.
         series:
           type: array
           items:
             $ref: '#/components/schemas/PerformancePoint'
+          description: Mountain-chart points. Empty when status is not ready.
         dataAsOf:
           type: string
           format: date-time

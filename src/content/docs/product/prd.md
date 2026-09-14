@@ -45,7 +45,7 @@ Opportunity (Phase 1). Ship a focused React Native portal that makes OnePoint fe
 
 | Role          | Primary job                                                         | Surface                              |
 | ------------- | ------------------------------------------------------------------- | ------------------------------------ |
-| Client        | See money, plan status, docs, and team; act on concrete tasks       | React Native app (Okta)              |
+| Client        | See money, plan status, docs, and team; act on concrete tasks       | React Native app (Auth0)              |
 | Advisor       | Invite clients; set household options; preview what the client sees | Salesforce LWC                       |
 | Administrator | Firm and book defaults; optional login-as-client                    | Salesforce (+ audited impersonation) |
 
@@ -81,7 +81,7 @@ For this portal, V1 is one app for every invited household. We do not build sepa
 | Outcome                        | Signal                                                                       |
 | ------------------------------ | ---------------------------------------------------------------------------- |
 | Advisor fly-in (late Sep 2026) | Working demo on device or simulator for Must domains                         |
-| Pilot (Oct 2026)               | Invited cohort can log in (Okta), see gated domains, act on V1 alerts        |
+| Pilot (Oct 2026)               | Invited cohort can log in (Auth0), see gated domains, act on V1 alerts        |
 | Trust                          | Advisors can invite, set flags, and preview client view from Salesforce      |
 | Clarity                        | Clients understand managed portfolio vs plan / net worth when planning is on |
 
@@ -97,7 +97,7 @@ Pilot is done when all of the following are true for the agreed pilot cohort (ta
 
 | #   | Criterion                     | Evidence                                                                                                                                                                          |
 | --- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Invite → login                | Advisor invites from Salesforce; client completes Okta login and reaches Home                                                                                                     |
+| 1   | Invite → login                | Advisor invites from Salesforce; client completes Auth0 login and reaches Home                                                                                                     |
 | 2   | Cohort size                   | At least 5 invited households (or the number OnePoint names before pilot week)                                                                                                    |
 | 3   | Gated domains                 | Effective flags hide disabled domains; Planning tab absent when not enrolled                                                                                                      |
 | 4   | Real money path               | At least one household shows Portfolio with SF-sourced balances and data as of (empty holdings or `unavailable` OK if SF has no rows — never fabricated)                          |
@@ -117,7 +117,7 @@ This table is the honesty contract between fly-in and pilot. Fixtures keep deliv
 
 | Path                            | Fly-in (late Sep)                        | Pilot (Oct)                                         |
 | ------------------------------- | ---------------------------------------- | --------------------------------------------------- |
-| Invite → Okta login → Home      | Mock IdP OK if Okta not ready            | Live Okta + SF invite                               |
+| Invite → Auth0 login → Home      | Mock IdP OK if Auth0 not ready            | Live Auth0 + SF invite                               |
 | Effective flags / preview       | Flag fixtures OK; preview may be stubbed | Live SF preference objects and LWC → web preview    |
 | Portfolio balances + data as of | Fixtures OK                              | Live SF for ≥1 household (empty holdings OK)        |
 | Planning (enrolled)             | Fixtures OK                              | Live eMoney→SF for ≥1 enrolled household            |
@@ -164,7 +164,7 @@ Feature packs: [05-specs/](/05-specs/readme/).
 
 ### In scope (Phase 1)
 
-Phase 1 includes invite-only client identity (Okta via middleware), effective feature flags from the Salesforce hierarchy, and the client domains above — Portfolio (managed), Planning when enrolled, Docs, Insights, Team, Home composite, and V1 alerts. Advisors configure households and open client-view preview from Salesforce; Neopix delivers the preview as a web surface alongside the mobile app. Financial figures come from daily Salesforce sync and always carry data as of.
+Phase 1 includes invite-only client identity (Auth0 via middleware), effective feature flags from the Salesforce hierarchy, and the client domains above — Portfolio (managed), Planning when enrolled, Docs, Insights, Team, Home composite, and V1 alerts. Advisors configure households and open client-view preview from Salesforce; Neopix delivers the preview as a web surface alongside the mobile app. Financial figures come from daily Salesforce sync and always carry data as of.
 
 ### Out of scope (Phase 1) — highlights
 
@@ -195,9 +195,9 @@ Pointed decisions live in [ADR-022](/01-constitution/constitution/#adr-022--phas
 
 | Party    | Owns                                                                                                                                                |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Neopix   | Middleware, mobile app, advisor preview web surface, UI/UX (Figma), Salesforce→middleware sync, Okta wiring, and adapters (vault, feed, scheduling) |
+| Neopix   | Middleware, mobile app, advisor preview web surface, UI/UX (Figma), Salesforce→middleware sync, Auth0 wiring, and adapters (vault, feed, scheduling) |
 | Callaway | Salesforce field map, LWC (including preview iframe), preference objects, invite actions                                                            |
-| OnePoint | Data accuracy in Salesforce (Orion / eMoney), vault and feed sources, Azure / Okta / store accounts                                                 |
+| OnePoint | Data accuracy in Salesforce (Orion / eMoney), vault and feed sources, Azure / Auth0 / store accounts                                                 |
 
 
 [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-integration-boundary) · readiness tracker: [status.md](/04-integrations/status/).

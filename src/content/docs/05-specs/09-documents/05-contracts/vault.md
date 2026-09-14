@@ -6,18 +6,21 @@ title: "E09 Documents — Vault Provider Contract"
 > Owner: Solutions architecture / middleware · Consumers: Mobile Docs tab  
 > Behaviour: [../02-specify.md](/05-specs/09-documents/02-specify/) · API: [openapi.yaml](/05-specs/09-documents/05-contracts/openapi/) · ADR: [ADR-030](/01-constitution/constitution/#adr-030--document-vault-api-path) · Entity: [data-model.md §5](/03-data/data-model/)
 
-Document **metadata, upload, and download** come from **eMoney Vault** via a replaceable **VaultProvider** port. Feature flags come from Salesforce. Binaries are never stored in middleware long-term. Global contract: [vault.md](/04-integrations/vault/).
+Document **metadata, upload, and download** come from **Egnyte** via a replaceable **VaultProvider** port. Feature flags come from Salesforce. Binaries are never stored in middleware long-term. Global contract: [vault.md](/04-integrations/vault/).
 
 ---
 
 ## 1. Port — `VaultProvider`
 
+> **Vendor changed to Egnyte, 2026-09-08** — [ADR-062](/01-constitution/constitution/#adr-062--egnyte-is-the-document-vault), which supersedes the vendor clause of ADR-030. The firm's documents were always in Egnyte: Callaway's own Salesforce org carries `Account.Egnyte_CustomFolderPath__c`. The port, the OpenAPI contract and every DOC-* story are unchanged — only the vendor name and the three clauses Egnyte cannot satisfy as written (archive is a folder, the download link is bounded by clicks rather than a date, and `documentType`/`uploadedBy` are derived or null). ADR-062 is **Proposed**: build against it, do not ship under it until it is Accepted.
+
+
 | Method | Input | Output |
 |---|---|---|
-| `listDocuments(household, filter)` | `all` \| `needs_signature` \| `archive` | `Document[]` |
+| `listDocuments(household, filter, sort, q)` | `all` \| `archive`; sort `newest` \| `oldest`; `q` = name search | `Document[]` |
 | `getDownloadUrl(document)` | Document id | `downloadUrl`, `expiresAt` |
 | `uploadDocument(household, file)` | Multipart file | `Document` |
-| `providerId()` | — | `emoney_vault` (this delivery) |
+| `providerId()` | — | `egnyte` (this delivery) |
 
 ### Document metadata (maps to API)
 
@@ -31,7 +34,7 @@ Document **metadata, upload, and download** come from **eMoney Vault** via a rep
 | `uploadedBy` | Vault uploader role |
 | `requiresSignature` | Vault / envelope status |
 | `isArchived` | Vault archived flag |
-| `externalSignUrl` | Vault-provided signing URL when present |
+| `externalSignUrl` | Vault-provided signing URL — **V2** with DOC-03, not read in V1 |
 
 ---
 
@@ -40,7 +43,7 @@ Document **metadata, upload, and download** come from **eMoney Vault** via a rep
 | Filter | Rule |
 |---|---|
 | `all` | `isArchived` = false |
-| `needs_signature` | `requiresSignature` = true and signature not completed |
+| ~~`needs_signature`~~ | ~~`requiresSignature` = true and signature not completed~~ — **V2** with DOC-03 |
 | `archive` | `isArchived` = true |
 
 ---
@@ -71,6 +74,6 @@ Document **metadata, upload, and download** come from **eMoney Vault** via a rep
 
 ## 6. Done when
 
-- [ ] Port + eMoney Vault adapter implemented **or** fixture adapter for demo  
+- [ ] Port + Egnyte adapter implemented **or** fixture adapter for demo  
 - [ ] List filters match **DOC-02**–**DOC-04**  
 - [ ] Upload and download paths verified in sandbox  

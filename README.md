@@ -121,6 +121,32 @@ Netlify redeploys.
 Non-technical contributors: see **[HOW-TO-ADD-DOCS.md](./HOW-TO-ADD-DOCS.md)**
 for a 3-step guide that works entirely from the GitHub web interface.
 
+### Re-importing the OnePoint spec bundle
+
+Most of `src/content/docs/` is not written here — it is imported from the spec
+bundle at `D:/OnePoint/onepoint/output`, which is authored as ordinary
+GitHub-flavoured Markdown (`# Title` headings, relative `../file.md#anchor`
+links). To pull the latest revision of the bundle into the site:
+
+```bash
+npm run import              # translate the bundle into Starlight pages
+npm run import -- --dry-run # preview: report only, write nothing
+npm run build               # confirm it still builds
+```
+
+The importer ([`scripts/import-docs.mjs`](./scripts/import-docs.mjs)) lifts each
+first `# Heading` into a frontmatter `title`, rewrites every relative link to an
+absolute site URL, copies each `openapi.yaml` into both `src/content/docs/` (so
+the viewer page can `import … ?raw`) and `public/` (so the download link works),
+and deletes pages whose source file has gone. It prints a line for every link it
+could not resolve — those are worth reading, as they mean a broken link in the
+bundle.
+
+Two kinds of file are owned by the site, never by the bundle, and the importer
+leaves them alone: `index.mdx` (the landing page) and the `openapi.mdx` viewer
+pages. Everything else under `src/content/docs/` is overwritten on each import,
+so edit the bundle, not the copy here.
+
 ## Security considerations
 
 - **Edge-level gating** protects static assets, search indexes, and HTML alike —

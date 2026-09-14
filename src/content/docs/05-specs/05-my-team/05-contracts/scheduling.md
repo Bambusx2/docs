@@ -1,12 +1,16 @@
 ---
-title: "E05 Your Team — Scheduling Provider Contract"
+title: "E05 Your Team — Scheduling Provider Contract (moved to V2)"
 ---
 
-> Global integration: [calendly.md](/04-integrations/calendly/)  
+> **Moved to V2.** The calendar solution is not finalised, so **MT-03** is Won't for this delivery and
+> nothing in this contract is built. Your Team covers Call and Email only. Retained unchanged as the
+> starting point for V2 — the provider-agnostic port is the part worth keeping whichever calendar wins.
+
+> Global integration: [calendly.md](/04-integrations/calendly/) (also V2)  
 > Owner: Solutions architecture / middleware · Consumers: Mobile (WebView), ops  
 > Behaviour: [../02-specify.md](/05-specs/05-my-team/02-specify/) MT-03 · API: [openapi.yaml](/05-specs/05-my-team/05-contracts/openapi/) · ADR: [ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)
 
-This document is the **pack port/adapter handoff** under the global Calendly integration. This delivery’s adapter = **Calendly**. Mobile and OpenAPI stay provider-agnostic.
+This document is the **pack port/adapter handoff** under the global calendar integration. Mobile and OpenAPI stay provider-agnostic — which is why deferring the provider decision costs nothing here.
 
 ---
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OnePoint Planning API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     eMoney-backed financial planning for the authenticated client household.
     Read data from Salesforce (eMoney sync). Link and relink via eMoney WebView.
@@ -221,13 +221,19 @@ components:
           type: number
     ExpenseLineItem:
       type: object
-      required: [name, categoryType, amount]
+      required: [name, amount]
       properties:
         name:
           type: string
         categoryType:
           type: string
           enum: [essential, discretionary, goal_based]
+          description: |
+            Absent when the source picklist value maps to none of the three above.
+            `PartyExpense.Type` is a spend category (`housing`) on a different axis
+            from this planning classification, and no mapping has been agreed
+            (salesforce.md section 6 #8). Absent rather than defaulted: picking one
+            of three would state a planning classification nobody supplied.
         amount:
           $ref: '#/components/schemas/Money'
         frequency:
@@ -259,7 +265,7 @@ components:
           format: date-time
     FinancialGoal:
       type: object
-      required: [id, name, fundedPct, probabilityPct, targetYear, status]
+      required: [id, name, probabilityPct, targetYear]
       properties:
         id:
           type: string
@@ -268,6 +274,10 @@ components:
           type: string
         fundedPct:
           type: number
+          description: |
+            Absent when the source does not carry it. Not derived from funded and
+            target amounts: NFR-03 forbids inventing a financial figure, and a
+            funded percentage the plan did not state is exactly that.
         probabilityPct:
           type: number
         targetYear:
@@ -275,6 +285,15 @@ components:
         status:
           type: string
           enum: [on_track, at_risk, off_track]
+          description: |
+            A **risk** status, and absent when the source picklist does not use this
+            vocabulary. The live org sends lifecycle values (`not_started`,
+            `in_progress`) which say nothing about whether a goal is on track, and no
+            mapping has been agreed (salesforce.md section 6 #8).
+
+            Deliberately not defaulted. Mapping `in_progress` to `on_track` would tell
+            a client they are on track for retirement on the strength of a picklist
+            nobody has mapped.
         dataAsOf:
           type: string
           format: date-time

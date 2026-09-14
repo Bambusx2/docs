@@ -7,8 +7,8 @@ title: "E06 Insights & Commentary — Client Overview"
 > Not included: Sprint plans, task lists, GWT suites, separate UAT files, runbooks (delivery / QA own those after handoff).  
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
 | Package version | 1.0.0 |
 | Date | 2026-07-17 |
@@ -45,7 +45,7 @@ E06 establishes the content surface: **the firm website / blog owns publishing; 
 | Measure | Target | Evidence |
 |---|---|---|
 | Feed list | Published cards from external source or fixtures (tag, title, excerpt, author, date) | §8 Path 1 · **IC-01** |
-| Detail | In-app sanitized HTML when `bodyHtml` present; otherwise WebView of `bodyUrl` | §8 Path 1 · **IC-01** |
+| Detail | In-app WebView of `bodyUrl`, which every card carries | §8 Path 1 · **IC-01** |
 | Home teaser | Up to 2 latest (featured first, then `published_at` desc); **View all** | §8 Path 2 · **IC-02** |
 | Flag gating | More row and Home section omitted when `insights_enabled` false | §8 Path 3 · [CFG-04](/05-specs/03-configuration/02-specify/#cfg-04--publish-the-domain-option-catalog) |
 | Firm-wide catalog | Same articles for every household with the flag on | **IC-01** · [ADR-017](/01-constitution/constitution/#adr-017--insights-v1--rsswebsite-feed) |
@@ -83,7 +83,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 | Entry | More → Insights & Commentary (not a bottom tab) |
 | Content | Firm-wide catalog for all clients ([ADR-017](/01-constitution/constitution/#adr-017--insights-v1--rsswebsite-feed)) |
 | Source | External feed via middleware `InsightsFeedPort`; fixtures OK until URL ready; production never invents market commentary |
-| Detail rendering | Prefer sanitized `bodyHtml` in-app; else in-app WebView of `bodyUrl`; system browser only if WebView cannot load |
+| Detail rendering | In-app WebView of `bodyUrl`; system browser only if the WebView cannot load. Nothing feed-sourced is rendered as in-app HTML |
 | Home sort | Featured (`is_featured`) first, then `published_at` descending; no filler cards |
 | Empty state | Copy: **No articles available** |
 | Flags | `insights_enabled` — [CFG-04](/05-specs/03-configuration/02-specify/#cfg-04--publish-the-domain-option-catalog) |
@@ -96,8 +96,8 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 
 | Item | Owner | Needed before |
 |---|---|---|
-| Insights feed endpoint (RSS/Atom, JSON Feed, or JSON conforming to [feed.md](/05-specs/06-insights/05-contracts/feed/)) | OnePoint marketing | Live feed (fixtures OK in non-prod) |
-| Confirm article HTML vs URL-only publishing pattern | Client marketing | Detail UX polish |
+| ~~Insights feed endpoint~~ | OnePoint marketing | **Delivered 2026-08-24** — HubSpot RSS 2.0 at `https://www.onepointbfg.com/news/rss.xml`. `feed.md` §4.1 already maps RSS, so no adapter work was owed by the client |
+| ~~Confirm article HTML vs URL-only publishing pattern~~ | Client marketing | **Answered: URL-only.** The feed publishes teasers, so the app opens the article on the firm's own site |
 | Pack overview available for client reference | Neopix | As needed |
 
 Operational blockers: [status.md](/04-integrations/status/). Missing production URL does not authorize inventing articles in production.
@@ -120,7 +120,7 @@ Operational blockers: [status.md](/04-integrations/status/). Missing production 
 |---|---|---|
 | Feed URL delayed | Empty Insights in prod | Fixtures in non-prod; empty state in prod until live; never invent commentary |
 | Irregular source markup | Broken cards / bad HTML | Adapter maps into standard feed doc; reject/skip invalid items ([feed.md](/05-specs/06-insights/05-contracts/feed/)) |
-| Unsanitized HTML | XSS / crash in WebView | Mobile + security allow-list for `bodyHtml`; WebView for URL-only pieces |
+| Unsanitized HTML | XSS / crash in WebView | Not applicable this delivery — no feed HTML is parsed or rendered in-app; every card opens `bodyUrl` in a WebView. Reinstate an allow-list with any source that publishes real article bodies |
 | Feed outage during Home load | Home feels broken | **NFR-03** — last-good cache or omit section; no hard error card on Home |
 | Marketing publishes drafts | Clients see unfinished copy | Middleware returns **published** only |
 
@@ -174,12 +174,32 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 - [ ] §8 Paths 1–3 agreed as client demo bar  
 - [ ] Open items have owners and blocks-build Y/N  
 
+### What this feed cannot do
+
+OnePoint cannot change what the feed emits, so these are settled properties of the delivery rather
+than gaps waiting on anyone:
+
+| Property | Consequence |
+|---|---|
+| No summary element | Six of ten cards carry no `excerpt` — title, date and thumbnail only |
+| `dc:creator` is the firm | `authorName` reads "OnePoint BFG Wealth Partners" on every card |
+| No author role | `authorRole` is never sent; no role line on detail |
+| No `featured` | Home sorts by date; the featured-first clause never fires |
+| Categories are "News" ×7, a person's name ×2, absent ×1 | The tag chip carries little; omitted when absent, never defaulted |
+| Ten items, no archive | One page. `nextCursor` is never returned |
+| Body is a teaser | Detail is a WebView on the firm's page, never in-app HTML |
+
+None of it blocks build. Two are worth a product decision on the **mobile** side rather than ours:
+whether to render an author line that says the same thing on every card, and whether a "News" chip
+on seven of ten cards earns its space. Both are display choices — the API returns what the feed
+published and does not editorialise.
+
 ### Open items
 
 | Item | Owner | Blocks build? |
 |---|---|---|
-| Production feed URL / format | OnePoint marketing | N — fixtures OK for build |
-| HTML sanitization allow-list | Mobile + security | Partial for `bodyHtml` detail |
+| ~~Production feed URL / format~~ | OnePoint marketing | **Closed 2026-08-24** — `https://www.onepointbfg.com/news/rss.xml`, HubSpot RSS 2.0, ten items, no archive. **This is final: the firm cannot change what the feed emits**, so every gap below is permanent, not pending |
+| ~~HTML sanitization allow-list~~ | Mobile + security | **Not applicable to V1** — nothing feed-sourced is rendered in-app. The RSS body is a teaser of about a hundred words and one item carries none, so `bodyHtml` is never served and IC-01 falls through to the WebView. Reinstate with any source that publishes real article bodies |
 | Insights Figma | Neopix | Done |
 
 ---

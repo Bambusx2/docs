@@ -46,7 +46,7 @@ Shared defaults for language, hosting, repos, modules, CI, fixtures, and observa
 
 ## 3. Proposed solution
 
-React Native mobile app → .NET middleware on OnePoint Azure. Middleware validates Okta JWTs, enforces tenancy, serves APIs from a Salesforce-projected PostgreSQL read model, and keeps secrets in Key Vault. A sync worker pulls Salesforce off the request path. Okta, vault, insights feed, and Calendly sit behind ports (fixtures until credentials are green — [READY](/ready/)).
+React Native mobile app → .NET middleware on OnePoint Azure. Middleware validates Auth0 JWTs, enforces tenancy, serves APIs from a Salesforce-projected PostgreSQL read model, and keeps secrets in Key Vault. A sync worker pulls Salesforce off the request path. Auth0, vault, insights feed, and Calendly sit behind ports (fixtures until credentials are green — [READY](/ready/)).
 
 Advisor client-view preview is a separate Neopix web surface iframed from Salesforce ([ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface)).
 
@@ -94,13 +94,13 @@ OpenTelemetry (traces, metrics, logs) to OnePoint’s sink; architecture §9.7 s
 
 ```mermaid
 flowchart TB
-  subgraph client["Client"]
+  subgraph client ["Client"]
     RN[React Native]
   end
-  subgraph sf["Salesforce"]
+  subgraph sf ["Salesforce"]
     LWC[Advisor LWC]
   end
-  subgraph azure["OnePoint Azure"]
+  subgraph azure ["OnePoint Azure"]
     API[Middleware API]
     Prev[Preview web host]
     Job[Sync worker]
@@ -116,7 +116,7 @@ flowchart TB
   Job --> KV
   Job --> PG
   Job -->|REST| SFCRM[Salesforce CRM]
-  API --> Okta[Okta]
+  API --> Auth0[Auth0]
   API --> Vault[eMoney Vault]
   API --> Feed[Insights feed]
   API --> Cal[Calendly]
@@ -125,7 +125,7 @@ flowchart TB
 | Environment | Intent |
 |---|---|
 | `dev` | Local + CI; fixtures / mock IdP |
-| `staging` | OnePoint Azure + SF sandbox + non-prod Okta |
+| `staging` | OnePoint Azure + SF sandbox + non-prod Auth0 |
 | `prod` | Live dependencies after architecture §9.9 gates |
 
 Ownership: [azure-hosting](/04-integrations/azure-hosting/) · ADR-008 · ADR-023.
@@ -146,7 +146,7 @@ Ownership: [azure-hosting](/04-integrations/azure-hosting/) · ADR-008 · ADR-02
 | HTTP API | Auth pipeline; OpenAPI-bound handlers |
 | Application services | Use-cases (invite, sync, portfolio, …) |
 | Domain logic | Rules from ADRs/specify only |
-| Adapters | Salesforce, Okta, VaultProvider, feed, SchedulingProvider, clock |
+| Adapters | Salesforce, Auth0, VaultProvider, feed, SchedulingProvider, clock |
 | Worker | Sync and sweepers |
 
 Fixture vs live adapters switch at the port boundary.

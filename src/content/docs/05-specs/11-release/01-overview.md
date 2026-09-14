@@ -7,8 +7,8 @@ title: "E11 Security, QA & Pilot Release — Client Overview"
 > Not included: Sprint plans, task lists, GWT suites, separate UAT files, or stack/SKU/cost tech-spec ([06-engineering/](/06-engineering/readme/) — Phase B).  
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
 | Package version | 1.0.0 |
 | Date | 2026-07-17 |
@@ -101,7 +101,7 @@ Demo
 | Item | Owner | Needed before |
 |---|---|---|
 | App Store / Play developer accounts | OnePoint / Client | Store submission · §8 Path 1 |
-| SSL certs / Okta production (or pilot) tenant | Client IT | Pilot auth path |
+| SSL certs / Auth0 production (or pilot) tenant | Client IT | Pilot auth path |
 | Azure prod/pilot environment access | OnePoint IT | Pilot middleware host |
 | Security reviewer availability (OnePoint) | OnePoint | §8 Path 2 |
 | Pilot cohort list + invite path | Client PO / ops | Oct pilot |
@@ -194,7 +194,7 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 | Item | Owner | Blocks pilot? |
 |---|---|---|
 | App Store / Play account access confirmed | OnePoint / Client | Y for Path 1 store tracks |
-| Okta pilot/prod tenant + SSL | Client IT | Y for live auth pilot |
+| Auth0 pilot/prod tenant + SSL | Client IT | Y for live auth pilot |
 | Security review scheduled (OnePoint) | OnePoint | Y for Path 2 |
 | Prior-pack Must bar waiver list (if any) | Delivery + Client PO | Y if any Must path incomplete |
 | Pilot cohort roster | Client PO / ops | Y for Oct pilot declare |

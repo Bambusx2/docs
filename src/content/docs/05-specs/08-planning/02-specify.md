@@ -12,7 +12,17 @@ Stories carry MoSCoW tags; definitions in [specs README](/05-specs/readme/#mosco
 
 Naming: Tab **Planning**; attribution **Powered by eMoney**. Allocation scope `planning_combined`. Flags `planning_enabled`, `planning_overview`, `planning_expenses`, `planning_goals`, `planning_linked_accounts`, `planning_monte_carlo`.
 
-Contracts: [OpenAPI](/05-specs/08-planning/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/). Global integrations: [salesforce.md](/04-integrations/salesforce/) · [emoney.md](/04-integrations/emoney/). ---
+Contracts: [OpenAPI](/05-specs/08-planning/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/). Global integrations: [salesforce.md](/04-integrations/salesforce/) · [emoney.md](/04-integrations/emoney/).
+
+> **Sources corrected 2026-09-02 — behaviour unchanged.** The `Salesforce:` line under each story
+> previously named custom objects (`Planning_Overview__c`, `Financial_Goal__c`, `Expense_Item__c`,
+> `Linked_Account__c`). Callaway built planning on standard FSC objects behind one bulkified resource
+> (26 Aug design revision), so those pointers are restated below. **No acceptance criterion changes.**
+> Where a source does not exist yet, each story's existing error-and-edge rule already governs the
+> answer — `unavailable`, hidden section, or omitted field. Nothing is invented to fill a gap.
+> Build state per story: [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §1; open gaps: §6.
+
+---
 
 ## Non-functional requirements
 
@@ -71,7 +81,7 @@ Error and edge cases:
 
 Salesforce:
 
-- `Planning_Overview__c` presence and `Mobile_Feature_Flags__c` planning flags ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/)).
+- `FinancialPlan` presence (`financialPlanning.plan` non-null) and the `Planning_Overview__c` / `Planning_Goals__c` switches on `Mobile_Features_MASTER_SWITCH__c` ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §3). A null `plan` **is** the "no active eMoney plan" case above.
 
 ---
 
@@ -87,17 +97,19 @@ Expected behavior:
 - Available when `planning_overview` is true.
 - Returns: **net worth**, **total assets**, **total liabilities**, **dataAsOf**.
 - Optional when present: **net worth YTD change** (amount), **net worth YTD change %** — absent when unavailable.
-- Net worth is middleware-computed from Salesforce inputs per [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation): Orion managed AUM + eMoney held-away assets + insurance cash value − eMoney liabilities; Orion wins on duplicate account numbers ([ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)). Include eMoney home/Zillow value when synced ([ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)).
-- Does not use eMoney-displayed net worth totals as the source value.
+- Net worth is middleware-computed from Salesforce inputs per [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation), composed as [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) specifies: Orion managed value + eMoney assets + insurance cash value + home value − eMoney liabilities. De-duplication is guaranteed at the source ([ADR-061](/01-constitution/constitution/#adr-061--orion--emoney-de-duplication-is-enforced-in-salesforce)); middleware verifies it and never matches account numbers.
+- Does not use eMoney-displayed net worth totals as the source value. `plan.net_worth` is read for reconciliation only and never served.
 
 Error and edge cases:
 
 - `planning_overview` false — section hidden.
 - Required inputs missing — retryable error; values are not invented.
+- **Composition strategy `unknown`** — `netWorth`, `totalAssets` and `totalLiabilities` are omitted. Whether `plan.total_assets` already contains the Orion-managed book is unresolved, and adding it twice would inflate the headline by the size of the managed portfolio ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns)). An omitted figure is the correct answer over a plausible one.
+- Insurance cash value or home value absent — additive terms; net worth is unaffected.
 
 Salesforce:
 
-- `Planning_Overview__c`, Orion FA balances, eMoney-linked account balances ([data-model.md §4.1](/03-data/data-model/)).
+- `financialPlanning.plan` (`FinancialPlan`) for the eMoney terms; `portfolio.managedHouseholdValue` for the Orion term ([data-model.md §4.1](/03-data/data-model/), [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §5).
 
 ---
 
@@ -125,6 +137,7 @@ Error and edge cases:
 Salesforce:
 
 - Planning allocation rollups or middleware-computed slices from SF inputs ([data-model.md §3.6](/03-data/data-model/), `scope=planning_combined`).
+- **No source exists today.** The resource returns no allocation rollup and no per-account eMoney holdings to compute one from ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #4), so this section serves `status: "unavailable"` with no slices — which is the rule already stated above, not a degradation of it. `portfolio_orion` is unaffected and must not be substituted ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)).
 
 ---
 
@@ -139,16 +152,17 @@ Expected behavior:
 
 - Available when `planning_overview` is true.
 - Returns: **plan probability %** (0–1), **dataAsOf**.
-- Source: eMoney plan probability synced to Salesforce (`Planning_Overview__c.Plan_Probability_Pct__c`).
+- Source: eMoney plan probability synced to Salesforce (`plan.plan_probability_pct` ← `FinancialPlan`).
 
 Error and edge cases:
 
 - `planning_overview` false — field hidden.
 - Probability absent — field omitted.
+- Value outside `[0, 1]` — rejected and logged, not served. The percent scale is an open discrepancy between the design doc and live responses ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §4).
 
 Salesforce:
 
-- `Planning_Overview__c` ([data-model.md §4.1](/03-data/data-model/)).
+- `financialPlanning.plan.plan_probability_pct` ([data-model.md §4.1](/03-data/data-model/)).
 
 ---
 
@@ -172,7 +186,7 @@ Error and edge cases:
 
 Salesforce:
 
-- `Planning_Overview__c` Monte Carlo fields ([data-model.md §4.1](/03-data/data-model/)).
+- `financialPlanning.plan.monte_carlo_upside_pct` / `_median_pct` / `_downside_pct` ([data-model.md §4.1](/03-data/data-model/)). Same percent-scale rule as **PL-04**.
 
 ---
 
@@ -197,10 +211,13 @@ Error and edge cases:
 
 - `planning_expenses` false — section hidden.
 - No expense rows — section hidden.
+- **Itemized mode unavailable today** — the row-label, subcategory, annual-total, period and as-of fields are all serialized `null` pending org metadata ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #6). Without a row label there is no itemized list to render, so the section serves **simple mode**: header totals only. A row is never given an invented name.
 
 Salesforce:
 
-- `Expense_Item__c` and rollups ([data-model.md §4.3–4.4](/03-data/data-model/)).
+- `financialPlanning.expenses[]` (`PartyExpense` WHERE `PartyId` = household) ([data-model.md §4.3–4.4](/03-data/data-model/)).
+- **Header totals are middleware-computed.** `expenses[].annual_total` is a pending field, so the annual total is summed from line items by annualizing `frequency` (`monthly` × 12, `annual` × 1, `one_time` excluded from a recurring total); monthly average is `annual_total / 12`.
+- `category_type` arrives as `PartyExpense.Type`, a spend category (`housing`), not the planning classification this story declares — mapping unresolved ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §4).
 
 ---
 
@@ -221,10 +238,14 @@ Error and edge cases:
 
 - `planning_goals` false — section hidden.
 - Empty goal list — section hidden.
+- `plan` null — goals are omitted with it; the resource nests `goals[]` inside `plan`.
+- `targetYear` unparseable — the field is omitted for that goal; the goal still renders.
+- `status` outside the declared set — see below; the goal renders without a status rather than being dropped or defaulted to `on_track`.
 
 Salesforce:
 
-- `Financial_Goal__c` ([data-model.md §4.2](/03-data/data-model/)).
+- `financialPlanning.plan.goals[]` (`FinancialGoal` WHERE `Household__c` = household) ([data-model.md §4.2](/03-data/data-model/)).
+- `target_year` arrives as a **string**; `status` arrives as a lower-snake-cased picklist that does not use this story's vocabulary (`in_progress` in the 26 Aug example). Both are repaired in middleware; the status mapping is unresolved ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §4, §6 #8).
 
 ---
 
@@ -251,6 +272,8 @@ Error and edge cases:
 Salesforce:
 
 - `Linked_Account__c` ([data-model.md §4.5](/03-data/data-model/)).
+- **No source exists today.** The resource carries no linked-account array. A separate entity — `Linked_Account__c`, explicitly **not** `FinServ__FinancialAccount__c` — was requested of Callaway on 27 August and is unanswered ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #1). Until it lands, the endpoint serves an empty list with an honest `dataAsOf`, which is the empty-state case above.
+- The two sets are **disjoint by contract**, not by middleware matching: an eMoney-linked account that Orion also manages appears in `portfolio.financialAccounts[]` only, never here ([ADR-061](/01-constitution/constitution/#adr-061--orion--emoney-de-duplication-is-enforced-in-salesforce)). Middleware verifies and raises an ops warning on violation; it cannot match account numbers, because only the three-digit mask crosses the boundary ([ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits)).
 
 ---
 
@@ -275,6 +298,7 @@ Error and edge cases:
 Salesforce:
 
 - `Linked_Account__c.Relink_Url__c` (field name TBD) · Home alert wiring: [10-alerts](/05-specs/10-alerts/02-specify/).
+- **No source exists today** — blocked behind the linked-account entity itself ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #1, #3). With no rows there is no broken row, so the relink action is unreachable rather than broken; the `relinkUrl` absent rule above already governs it.
 
 ---
 
@@ -299,6 +323,7 @@ Error and edge cases:
 Salesforce:
 
 - New `Linked_Account__c` rows after eMoney sync ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/)).
+- **The WebView URL has not been supplied** ([salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #5). Middleware issues a configured URL and makes no eMoney API call — Tier B stays out of scope ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). Unconfigured, the action is unavailable rather than pointed at a guessed address.
 
 ---
 

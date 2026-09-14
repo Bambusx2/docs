@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
-  title: OnePoint Team & Scheduling API
-  version: 1.0.0
+  title: OnePoint Team API
+  version: 1.0.1
   description: |
     Advisory team for the authenticated client's household. Team membership is
-    sourced from Salesforce AccountTeamMember. Meeting offers come from the
-    configured SchedulingProvider adapter (this delivery: Calendly — see scheduling.md).
-    Client endpoints require an Okta-issued JWT for the client (or admin
-    impersonation session). Scheduling fields are provider-agnostic; mobile
-    must not depend on Calendly SDKs or Calendly-specific field names.
+    sourced from Salesforce AccountTeamMember.
+    Client endpoints require an Auth0-issued JWT for the client (or admin
+    impersonation session).
+
+    V1 scope: MT-01, MT-02 — browse, call, email, Home preview. Scheduling is
+    V2 (MT-03 Won't): /meeting-types and schedulingAvailable are declared for
+    that delivery and are not served now. Scheduling fields stay
+    provider-agnostic so the calendar decision can be made later without
+    reshaping this contract.
 servers:
   - url: https://{host}
     description: Placeholder middleware endpoint
@@ -26,6 +30,13 @@ paths:
         displayName. When team_enabled is false, return 403.
       security:
         - bearerAuth: []
+      # `503: UpstreamError` removed 2026-08-31. This path reads the projection the sync worker
+      # writes and makes no Salesforce call — ADR-001 keeps mobile off Salesforce entirely — so
+      # there is no upstream here to be unavailable and middleware has never sent it. A declared
+      # status nobody sends is worse than an undeclared one: it asks every client to write and test
+      # a branch that cannot be reached, and it hides that staleness on this path is reported
+      # through `dataAsOf` rather than through an error. /meeting-types keeps its 503; that one does
+      # reach a scheduling provider (V2).
       responses:
         '200':
           description: Team list (may be empty).
@@ -37,15 +48,15 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/UpstreamError'
   /api/v1/team/{memberId}/meeting-types:
     get:
       tags: [Scheduling]
       summary: List bookable meeting offers for a team member
       description: |
-        MT-03. Returns active meeting offers for the member. Empty array means
-        hide Schedule on that card. When team_scheduling is false, return 403.
+        MT-03 — V2, not served this delivery. Returns active meeting offers for
+        the member. Empty array means hide Schedule on that card. When
+        team_scheduling is false, return 403 — which is every household in V1,
+        since the key is platform-false.
       security:
         - bearerAuth: []
       parameters:
@@ -122,22 +133,31 @@ components:
         dataAsOf:
           type: string
           format: date-time
-          description: Salesforce sync timestamp for team domain.
+          nullable: true
+          description: |
+            When the team projection last **succeeded** for this household. Null until one has.
+
+            Declared non-nullable until 2026-09-11 while middleware served `null`, which is how
+            "no pass has succeeded yet" is said; omitting the key would break `required`, and a
+            fabricated timestamp would claim freshness the row does not have. This is the state a
+            live household is in today — the §3 filter withholds every member while Callaway's
+            `Role_Type__c` / `Mobile_Client_Facing__c` are unsupplied, so `{"members": [],
+            "dataAsOf": null}` is the live response. E06 filed the identical amendment on
+            2026-08-25; this pack did not, which is the only reason the two differed.
     TeamMember:
       type: object
+      # firstName, lastName, role and initials left `required` until 2026-08-25 while middleware
+      # omitted each when null. Invisible so far only because the live team list is empty and the
+      # fixture supplies every field — it stops being invisible the moment Callaway ships
+      # Role_Type__c without the split names, which is the likeliest order. `/services/apexrest/mobile/v1/team`
+      # supplies userId, name, isPrimary, email and phone; middleware cannot invent the rest.
       required:
         - id
         - sfUserId
         - displayName
-        - firstName
-        - lastName
-        - role
         - email
-        - initials
         - isPrimary
         - sortOrder
-        - isActive
-        - schedulingAvailable
       properties:
         id:
           type: string
@@ -174,13 +194,12 @@ components:
           type: boolean
         sortOrder:
           type: integer
-        isActive:
-          type: boolean
         schedulingAvailable:
           type: boolean
           description: |
-            True when team_scheduling is on for the household AND this member
-            has at least one active meeting offer.
+            V2 with MT-03. True when team_scheduling is on for the household AND
+            this member has at least one active meeting offer. Absent in V1 —
+            the key is platform-false, so it would be constant false.
     MeetingTypeListResponse:
       type: object
       required: [memberId, meetingTypes, providerAttribution]

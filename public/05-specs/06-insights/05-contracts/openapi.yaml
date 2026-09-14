@@ -50,37 +50,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/UpstreamError'
-  /api/v1/insights/{articleId}:
-    get:
-      tags: [Insights]
-      summary: Get a single published article
-      description: |
-        IC-01 detail. Returns bodyHtml and/or bodyUrl for rendering (prefer bodyHtml when present).
-        Unknown or non-published ids return 404.
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: articleId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Article detail.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InsightArticle'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -96,18 +65,6 @@ components:
             $ref: '#/components/schemas/Error'
     Forbidden:
       description: insights_enabled is false for the household.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    NotFound:
-      description: Unknown or unpublished article.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    UpstreamError:
-      description: Feed unavailable and no usable cache.
       content:
         application/json:
           schema:
@@ -135,10 +92,23 @@ components:
         dataAsOf:
           type: string
           format: date-time
-          description: When middleware last successfully refreshed the feed.
+          nullable: true
+          description: |
+            When a refresh pass last **succeeded**. Null until one has.
+
+            Declared non-nullable until 2026-08-25 while the code deliberately serialised null,
+            because `null` is how "no refresh has succeeded yet" is said and omitting the key would
+            be a different claim. A cold deployment answers `{"items": [], "dataAsOf": null}`, which
+            a strict validator rejected — invisible in practice only because that is exactly when
+            `items` is empty and nobody is looking.
     InsightArticleSummary:
       type: object
-      required: [id, title, excerpt, authorName, publishedAt, status]
+      # `excerpt` is NOT required: the OnePoint RSS carries no summary element, and deriving one
+      # from the item body yields nothing usable on 6 of 10 live items (empty, a two-word label,
+      # or a repeat of the headline). The only fallback the feed contract offered was "or title",
+      # which produces a card whose excerpt duplicates its own headline — schema-valid and a
+      # violation of the never-invent rule. Omitted when it cannot be derived honestly.
+      required: [id, title, authorName, publishedAt, status, bodyUrl]
       properties:
         id:
           type: string
@@ -152,38 +122,25 @@ components:
           type: string
         authorName:
           type: string
-        authorRole:
-          type: string
-          enum:
-            - investment_committee
-            - planning
-            - advisor
-            - technology
-            - cio
-            - other
         publishedAt:
           type: string
           format: date-time
         thumbnailUrl:
           type: string
           format: uri
+        bodyUrl:
+          type: string
+          format: uri
+          description: |
+            The article on the firm's own site — what a card opens in a WebView.
+
+            Moved onto the summary on 2026-08-24; it was previously only on the detail shape. With
+            `bodyHtml` never served from an RSS source, the detail call returns nothing a card does
+            not already carry except this URL, so a tap had to wait on a round trip purely to learn
+            where to navigate. The list already holds the value. Additive and optional, so a client
+            written against the earlier shape is unaffected.
         isFeatured:
           type: boolean
         status:
           type: string
           enum: [published]
-    InsightArticle:
-      allOf:
-        - $ref: '#/components/schemas/InsightArticleSummary'
-        - type: object
-          properties:
-            bodyHtml:
-              type: string
-              description: Sanitized HTML for in-app render when present.
-            bodyUrl:
-              type: string
-              format: uri
-              description: Canonical article URL for WebView when bodyHtml absent.
-            externalId:
-              type: string
-              description: Stable id from the external feed (guid / id).

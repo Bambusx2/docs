@@ -76,12 +76,21 @@ flowchart TB
 
 ## 6. Objects & rules
 
+> **As built (26 Aug design revision).** Planning reads one bulkified resource,
+> `POST /services/apexrest/mobile/v1/financial-accounts`, whose `financialPlanning` section carries
+> `plan` (standard `FinancialPlan`, with `goals[]` from `FinancialGoal`) and `expenses[]` (from
+> `PartyExpense`) — not the custom objects this pack originally named. Linked accounts were requested
+> on 27 August as a **separate** array from `financialAccounts[]` and are not in the resource yet.
+> Field-level detail: [data-model.md §4](/03-data/data-model/) · build pack:
+> [E08 salesforce.md](/05-specs/08-planning/05-contracts/salesforce/).
+
 | Concern | Rule |
 |---|---|
 | Managed AUM | From Orion via SF — not double-counted from eMoney ([ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)) |
+| De-duplication | Enforced **in Salesforce**, verified in middleware ([ADR-061](/01-constitution/constitution/#adr-061--orion--emoney-de-duplication-is-enforced-in-salesforce)) — the full account number never crosses the resource boundary |
 | Held-away / external | eMoney → SF linked accounts |
 | Allocation | `planning_combined` taxonomy only — never marry Orion classes ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)) |
-| NW | Σ Orion AUM + eMoney external + insurance cash − liabilities (+ home value when synced — [ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)) |
+| NW | Σ Orion AUM + eMoney external + insurance cash − liabilities (+ home value when synced — [ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)). Composed per [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) against the figures the resource actually returns; `plan.net_worth` is reconciliation-only and never served |
 | Expenses | Read-only annual / line items from SF |
 | Monte Carlo | SF-synced eMoney fields only |
 

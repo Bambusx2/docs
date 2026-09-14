@@ -82,7 +82,7 @@ Media type: `application/vnd.onepoint.insights-feed+json` preferred; `applicatio
 |---|:---:|---|---|
 | `id` | Yes | `external_id` | Stable across republish; RSS `guid` / Atom `id` / JSON Feed `id` |
 | `title` | Yes | `title` | |
-| `summary` | Yes* | `excerpt` | \*If absent, adapter derives from stripped `contentHtml` (≤512 chars) or title |
+| `summary` | No | `excerpt` | Adapter derives from stripped `contentHtml` (≤512 chars) when that yields something honest. **Never derived from the title** — that repeats the headline back as its own summary, which is invented data (hard constraint 4). Omitted when it cannot be derived |
 | `contentHtml` | No | `body_html` | Prefer when readable in-app |
 | `url` | Soft | `body_url` | Required if `contentHtml` absent |
 | `tags[0]` | No | `tag` | First tag used as primary card tag this delivery |
@@ -184,5 +184,4 @@ This delivery needs **no** insights objects in Salesforce. Household flag only:
 - [ ] Standardized feed schema (§2) reviewed with marketing  
 - [ ] At least one live adapter (RSS/Atom or JSON) **or** fixture path for pilot  
 - [ ] Cache + last-good behavior matches NFRs  
-- [ ] OpenAPI list + detail pass **IC-01** / **IC-02** demos  
-- [ ] HTML sanitization owner assigned  
+- [ ] OpenAPI list passes **IC-01** / **IC-02** demos — there is no detail route; a card opens `bodyUrl` in a WebView  

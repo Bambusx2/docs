@@ -1,10 +1,19 @@
 openapi: 3.1.0
 info:
   title: OnePoint Documents API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    Household documents via eMoney Vault (middleware proxy).
+    Household documents via Egnyte (middleware proxy).
     Feature flags from Salesforce.
+
+    Vendor changed to Egnyte on 2026-09-08 by ADR-062, which supersedes the
+    vendor clause of ADR-030. Nothing else in this document changed: no schema,
+    no path, no field. That is the point of the VaultProvider port — the vendor
+    is a middleware configuration switch and never reaches the mobile contract.
+
+    V1 scope: DOC-01, DOC-02, DOC-04, DOC-05, DOC-06. Signing is out of V1 —
+    the needs_signature filter value and externalSignUrl are declared for V2 and
+    are not served this delivery (DOC-03, DOC-07 Won't).
 servers:
   - url: https://{host}
     variables:
@@ -16,8 +25,12 @@ paths:
       tags: [Documents]
       summary: List documents
       description: |
-        DOC-02, DOC-03, DOC-04. Filter all (non-archived),
-        needs_signature, or archive. 403 when documents_enabled false.
+        DOC-02, DOC-04. Filter all (non-archived) or archive.
+        403 when documents_enabled false.
+
+        needs_signature is V2 with DOC-03 and is not offered in the enum: a
+        value a client can send and cannot use is worse than one it cannot
+        send at all. It returns when signing does.
       security:
         - bearerAuth: []
       parameters:
@@ -26,7 +39,26 @@ paths:
           required: true
           schema:
             type: string
-            enum: [all, needs_signature, archive]
+            enum: [all, archive]
+        - name: sort
+          in: query
+          required: false
+          description: |
+            Order by uploadedAt. Newest first when omitted.
+          schema:
+            type: string
+            enum: [newest, oldest]
+            default: newest
+        - name: q
+          in: query
+          required: false
+          description: |
+            Optional document-name search filter. Case-insensitive, on name
+            only — not type, uploader or content. Composes with filter and
+            sort. A search matching nothing returns an empty list, which the
+            client shows differently from a household with no documents.
+          schema:
+            type: string
       responses:
         '200':
           description: Document list.
@@ -34,6 +66,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentListResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -62,10 +96,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/VaultUnavailable'
   /api/v1/documents/{documentId}/download:
     get:
       tags: [Documents]
@@ -93,6 +131,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/VaultUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -106,6 +146,26 @@ components:
       description: documents_enabled or documents_upload false.
     NotFound:
       description: Unknown document for this household.
+    InvalidRequest:
+      description: |
+        `invalid_filter` / `invalid_sort` on the list, or `invalid_request` /
+        `file_too_large` on the upload. Carries the standard `{ code, message }`
+        error envelope.
+
+        Load-bearing rather than incidental on both paths. `filter` is required with
+        no default, so a client that omits it and does not handle the 400 retries a
+        request that can never succeed; and `file_too_large` is a user action failing
+        on the user's own choice of file, with nothing else on the wire telling the
+        app what the 25 MB DOC-06 limit is.
+    VaultUnavailable:
+      description: |
+        `vault_unavailable` - the document vault did not answer, or rejected the
+        request. Retryable: nothing is fabricated and no partial upload is
+        committed. Carries the standard `{ code, message }` error envelope.
+
+        Declared on the **download** and **upload** paths only. `GET /api/v1/documents`
+        serves the last-good projection and reports staleness through `dataAsOf`
+        instead, so it has no vault-outage status to declare.
   schemas:
     Document:
       type: object
@@ -139,13 +199,15 @@ components:
         externalSignUrl:
           type: string
           format: uri
+          description: |
+            V2 with DOC-03. Not served in V1 — signing is out of scope.
     DocumentListResponse:
       type: object
       required: [documents, filter]
       properties:
         filter:
           type: string
-          enum: [all, needs_signature, archive]
+          enum: [all, archive]
         documents:
           type: array
           items:

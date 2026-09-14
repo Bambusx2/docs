@@ -43,8 +43,8 @@ SOW: [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-inte
 ## 3. Trust boundary & credentials
 
 - Middleware uses a **Salesforce integration user** (or Connected App) for REST sync.  
-- Sync credentials: **read** on Tier A objects; write only on agreed portal fields (invite status, last login, terms, Okta subject, profile proposal updates).  
-- SF → middleware invite call-out uses a **service bearer** (named credential) — never end-user Okta tokens.  
+- Sync credentials: **read** on Tier A objects; write only on agreed portal fields (invite status, last login, terms, Auth0 subject, profile proposal updates).  
+- SF → middleware invite call-out uses a **service bearer** (named credential) — never end-user Auth0 tokens.  
 - No Orion or eMoney Tier B credentials stored for the SF sync path.  
 
 ---
@@ -68,7 +68,7 @@ sequenceDiagram
     App->>Cache: Via MW API
 ```
 
-Invite / write-back: [okta.md](/04-integrations/okta/) · [architecture.md](/02-architecture/architecture/).
+Invite / write-back: [auth0.md](/04-integrations/auth0/) · [architecture.md](/02-architecture/architecture/).
 
 ---
 
@@ -98,6 +98,54 @@ Holdings: required from SF for Portfolio ([ADR-024](/01-constitution/constitutio
 
 Effective flags: [E03 resolution.md](/05-specs/03-configuration/05-contracts/resolution/) ([ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution)).
 
+
+### 6.1 The `/mobile/v1` resources
+
+Callaway exposes four Apex REST resources under `/services/apexrest/mobile/v1/`. All are **POST**, all
+take a **batch** (`accountIds` or `personAccountIds`), and all answer `400 INVALID_REQUEST` on a
+missing or malformed id. Household-scoped rows echo `requestedAccountId`, `accountId` and
+`accountName` for correlation; `person-details` answers with Person Account identity fields instead
+and carries no `accountName`.
+
+| Resource | Purpose | Middleware |
+|---|---|---|
+| `team` | Client-facing advisory team | ✅ consumed |
+| `configuration` | Per-household features | ✅ consumed |
+| `person-details` | Person Account profile / contact | ✅ consumed |
+| **`financial-accounts`** | **Portfolio rollups, custodied accounts, eMoney planning** | ❌ **not consumed** |
+
+**`team` resolves membership through `Related_Division__c`**, a Public Group, with the primary advisor
+being that Division's active Owner rather than a field on `User`. Worth recording because the July 29
+workshop named Related Division as the likely linkage and left it unconfirmed; this design is the
+confirmation.
+
+### 6.2 `financial-accounts` — the one nothing reads yet
+
+Two parallel sections per household row:
+
+- **`portfolio`** — `householdBalance`, `managedHouseholdValue`, `householdCashBalance`,
+  `unrealizedGainLoss`, `realizedGainLossYtd`, a `performance` block (`asOf`, `mtd`, `qtd`, `ytd`,
+  `oneYear`, `threeYear`, `fiveYear` as decimal fractions), and **`financialAccounts[]`**.
+- **`financialPlanning`** — `plan` (net worth, probability, Monte Carlo bands, disclaimer), `goals[]`
+  and `expenses[]`, sourced from eMoney via `FinancialPlan` / `FinancialGoal` / `PartyExpense`.
+
+Each entry of `financialAccounts[]` carries `financialAccountId`, `displayName`,
+`accountNumberMasked`, `accountType`, `registrationType`, `marketValue`, `currency`, `ytdReturnPct`,
+`ytdGainLoss`, `custodian`, `isManaged`, `status`, `asOf`.
+
+**This is the account list an advisor would check before activating a client**, so it is the resource
+the advisor preview needs and the one it does not have
+([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)
+scope). It also spans two packs — `portfolio` is [E07](/05-specs/07-portfolio/01-overview/),
+`financialPlanning` is [E08](/05-specs/08-planning/01-overview/) — so consuming it is not one
+pack's decision.
+
+**Mask width — settled by [ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits).**
+The resource returns four digits (`****6789`); the 13 Aug security review asked for three, and that
+decision had never been promoted. **Middleware masks to three and does not wait for the resource to
+change** — it truncates what it receives and never widens a mask. Callaway should still narrow it at
+source when convenient, but the guarantee no longer depends on that happening.
+
 ---
 
 ## 7. Failure modes
@@ -123,7 +171,7 @@ Effective flags: [E03 resolution.md](/05-specs/03-configuration/05-contracts/res
 
 ## 9. Done checklist
 
-- [ ] Integration user + Connected App in sandbox  
+- [x] Integration user + Connected App in sandbox — in use since Aug 2026; middleware runs live against the Callaway sandbox with `SalesforceProvider=Rest`, and the `/services/apexrest/mobile/v1/*` resources answer through it  
 - [ ] Named credential for invite call-out  
 - [ ] Sync covers identity, FA, flags, team; holdings/performance when present  
 - [ ] Write-back fields deployed (Callaway package)  

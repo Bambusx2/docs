@@ -5,7 +5,7 @@ title: "Integration — Insights Feed (RSS / website)"
 > ADRs: [ADR-017](/01-constitution/constitution/#adr-017--insights-v1--rsswebsite-feed) · [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-integration-boundary)  
 > Entities: [data-model.md §6](/03-data/data-model/) · Pack contract: [E06 feed.md](/05-specs/06-insights/05-contracts/feed/) · Status: [status.md](/04-integrations/status/)
 
-Last updated: July 17, 2026
+Last updated: August 27, 2026
 
 ---
 
@@ -65,7 +65,7 @@ Normative schema and adapters: [E06 feed.md](/05-specs/06-insights/05-contracts/
 
 | Concern | Rule |
 |---|---|
-| Poll / cache refresh | Short interval (target: hourly) — exact TTL engineering TBD |
+| Poll / cache refresh | **TTL ≤ 15 minutes** (NFR-02). Corrected 2026-08-24: this row read "target: hourly", which NFR-02 and `05-contracts/feed.md` §3 both forbid |
 | List freshness | Endpoint may expose feed `updatedAt` as freshness signal |
 | Flag | Daily SF sync for `insights_enabled` |
 | On publish | Next poll picks up new articles; no push webhook required this delivery |
@@ -100,9 +100,9 @@ See standardized feed document and `InsightArticle` in [E06 feed.md](/05-specs/0
 
 ## 9. Done checklist
 
-- [ ] Feed URL from OnePoint  
+- [x] Feed URL from OnePoint — `https://www.onepointbfg.com/news/rss.xml` (HubSpot RSS 2.0), delivered 24 Aug 2026  
 - [ ] Adapter chosen (RSS vs JSON) and golden parse  
-- [ ] OpenAPI list/detail match IC Must stories  
+- [ ] OpenAPI list matches IC Must stories — there is no detail route; a card opens `bodyUrl` in a WebView  
 - [ ] Home teaser consumes same catalog  
 
 ---

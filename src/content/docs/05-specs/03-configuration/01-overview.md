@@ -6,11 +6,11 @@ title: "E03 Configuration & App Shell — Client Overview"
 > Behaviour SoT: [02-specify.md](/05-specs/03-configuration/02-specify/) — specify wins if this overview and specify disagree.  
 > Shared conventions: [specs README](/05-specs/readme/).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
-| Package version | 1.0.0 |
-| Date | 2026-07-17 |
+| Package version | 1.0.4 |
+| Date | 2026-09-11 |
 | Specify | [02-specify.md](/05-specs/03-configuration/02-specify/) |
 | API contract | [05-contracts/openapi.yaml](/05-specs/03-configuration/05-contracts/openapi/) |
 | Salesforce contract | [05-contracts/salesforce.md](/05-specs/03-configuration/05-contracts/salesforce/) |
@@ -21,7 +21,7 @@ title: "E03 Configuration & App Shell — Client Overview"
 
 Global context: [prd.md](/product/prd/) · [architecture.md](/02-architecture/architecture/) · [constitution.md](/01-constitution/constitution/) · [data-model.md](/03-data/data-model/) §2
 
-Handoff: build from specify + OpenAPI + Salesforce pack + [resolution.md](/05-specs/03-configuration/05-contracts/resolution/). Middleware owns effective flag computation; Salesforce stores options and LWC tooling. Domain behaviour inside gated surfaces belongs to E04–E10.
+Handoff: build from specify + OpenAPI + Salesforce pack + [resolution.md](/05-specs/03-configuration/05-contracts/resolution/). Salesforce computes the effective flag map and publishes it per household; middleware applies the platform mask and serves the result. Salesforce also stores options and LWC tooling. Domain behaviour inside gated surfaces belongs to E04–E10.
 
 ---
 
@@ -67,7 +67,7 @@ Full acceptance criteria: [02-specify.md](/05-specs/03-configuration/02-specify/
 | Separate admin web app | CFG-05 · ADR-006 |
 | Client self-toggles | CFG-06 |
 | Product behaviour inside gated domains | E04–E10 |
-| Invite / Okta provisioning | [E02](/05-specs/02-users/05-contracts/salesforce/) |
+| Invite / Auth0 provisioning | [E02](/05-specs/02-users/05-contracts/salesforce/) |
 | Auto-detect planning off when no eMoney | `planning_enabled` is manual this delivery |
 
 ### Product constraints
@@ -103,7 +103,7 @@ Living blockers: [status.md](/04-integrations/status/).
 ## 5. Assumptions
 
 1. Advisors and admins configure only in Salesforce (CFG-06 Won't).
-2. Middleware alone merges platform + SF layers ([ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution)).
+2. Salesforce merges the firm / book / household layers and publishes one effective map; middleware applies only the platform mask ([ADR-049](/01-constitution/constitution/#adr-049--feature-flag-resolution-moves-to-salesforce)).
 3. `planning_enabled` is set manually when a plan exists.
 4. E02 provides authenticated `/me` (or fixtures).
 5. Domain packs may proceed in parallel after E03 catalog agreement ([specs README](/05-specs/readme/)).
@@ -179,6 +179,10 @@ Shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-done), pl
 | Preview web approach + LWC wiring | Neopix / Callaway | Y for live CFG-02 — see [status.md](/04-integrations/status/) and [ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface) |
 | Firm-mandatory key list (post-delivery) | Client compliance | N |
 | Sandbox flag matrix households | Callaway / OnePoint | Y for §8 Paths 1–3 live |
+| **Feature picklist values in Salesforce** | Callaway | **Y.** Translation is implemented middleware-side; the gap is upstream. The sandbox answers `Feature 1` … `Feature 5`, which gate nothing, so a household resolves fully off while appearing configured ([resolution.md §2.3](/05-specs/03-configuration/05-contracts/resolution/)) |
+| `portfolio_provider` has no carrier | Callaway / Neopix | Y for the provider switch. `enabledFeatures` is a boolean vocabulary and this setting is three-valued, so it travels by neither the list nor the platform mask today. Needs a carrier decided before InvestNet or a provider switch is possible ([resolution.md §2.3](/05-specs/03-configuration/05-contracts/resolution/)) |
+| Dirty-marking on firm / book edits | Callaway | Y for cache correctness — middleware no longer reads those tables ([ADR-049](/01-constitution/constitution/#adr-049--feature-flag-resolution-moves-to-salesforce)) and cannot infer the fan-out of a book-level change |
+| Advisor tier in the Salesforce model | Callaway | N for the contract — only the resolved map crosses the wire. Y for [ADR-014](/01-constitution/constitution/#adr-014--feature-configuration-hierarchy) points 2 and 4, which have no carrier in the two-tier model built 14 Aug |
 
 ---
 

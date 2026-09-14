@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OnePoint Configuration API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Effective feature flags for the authenticated client household, plus an
     optional advisor preview session. Mobile consumes effective flags only —
@@ -47,6 +47,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EffectiveFlagsResponse'
+          headers:
+            ETag:
+              description: |
+                Strong validator over the effective map. Return it in `If-None-Match`
+                on the next poll.
+              schema:
+                type: string
+        '304':
+          description: |
+            CFG-01. The effective map is unchanged since the `ETag` carried in
+            `If-None-Match`. No body.
+
+            This is the **normal** answer, not an exception: the app polls `/config`
+            on every foreground, and the flags change rarely. A client that treats
+            any non-200 as a failure will either error on every wake or discard the
+            flags it already holds correctly.
         '401':
           $ref: '#/components/responses/Unauthorized'
   /api/v1/config/preview-session:
@@ -61,6 +77,21 @@ paths:
         /api/v1 APIs and effective-flag computation as the real app. Must not
         grant access outside the advisor's eligible book. Prefer read-only
         AuthZ for preview sessions.
+
+        **Works before anyone in the household has been invited** (ADR-058). When no client row
+        exists, this call creates the wrapper and projects the household from
+        Salesforce before issuing the session. It creates no Auth0 identity and
+        sends no mail. Every call refreshes the household synchronously, because
+        the advisor's loop is preview -> fix in Salesforce -> preview again, and
+        serving the previous pass's data is wrong exactly when it matters.
+
+        The projection this performs **never stamps readiness** - a client
+        invited later still passes the C-19 provisioning wait rather than
+        inheriting preview's state (ADR-054, ADR-058).
+
+        Not instant on a household never previewed before: the first call reads
+        Salesforce for the person, household and parent. Later calls are a
+        refresh.
       security:
         - sfServiceAuth: []
       requestBody:
@@ -77,9 +108,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/PreviewSessionResponse'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: |
+            The household is outside the actor's eligible book, or the three
+            Account Ids are not related to one another. Deliberately the same
+            answer for both, so the endpoint cannot be used to map the org by
+            guessing ids.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
-          $ref: '#/components/responses/NotFound'
+          description: |
+            No such household **in Salesforce**. Since ADR-058 this no longer
+            means "not projected yet" - an unprojected household is projected by
+            this call rather than refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: |
+            Salesforce could not be reached for the first projection, so there is
+            nothing to preview. Distinguished from 404 because retrying is the
+            right response to one and not the other.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -132,6 +187,14 @@ components:
           enum: [orion, investnet, none]
         portfolio_ytd_realized_gl:
           type: boolean
+        portfolio_performance_chart:
+          type: boolean
+          default: true
+          description: |
+            P-11 two-bar performance chart (YTD, Last Year) under Asset
+            Category Allocation, household and account level. Defaults ON -
+            the only key in this catalogue that resolves true for an
+            unconfigured household (client email 2026-09-02).
         planning_enabled:
           type: boolean
         planning_overview:
@@ -184,11 +247,30 @@ components:
       additionalProperties: true
     PreviewSessionRequest:
       type: object
-      required: [sfHouseholdAccountId, actorSfUserId]
+      # Two Account Ids, at two levels of the Salesforce hierarchy. The person is the key the
+      # household is projected from; the household is what the session is scoped to.
+      #
+      # The parent Account Id is deliberately NOT asked for. It was, briefly - then middleware
+      # turned out to derive it from the client graph it already reads, so asking Callaway to send
+      # it was a field the contract requested and ignored. A contract that asks for what it does
+      # not use is one nobody can reason about later.
+      required: [sfPersonAccountId, sfHouseholdAccountId, actorSfUserId]
       properties:
+        sfPersonAccountId:
+          type: string
+          description: |
+            The Person Account the household is projected from when no client row exists yet.
+
+            **Not a choice of whose details are shown.** A preview session carries no person: the
+            token identifies an account and a household, and `/me` answers with the household's
+            display name and the effective flags. Client name, greeting and profile are read from a
+            `ClientUser`, which a preview deliberately has none of (ADR-058).
+
+            Required to preview a household nobody has been invited from - without it there is no
+            key to read Salesforce with, and the call takes the 404.
         sfHouseholdAccountId:
           type: string
-          description: Orion child household Account Id.
+          description: Orion child household Account Id. Carries the feature flags.
         actorSfUserId:
           type: string
         ttlSeconds:

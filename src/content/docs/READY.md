@@ -73,7 +73,7 @@ Hard constraints: [AGENTS.md](/agents/).
 | Order | Pack | Build from | Stub posture |
 |:---:|---|---|---|
 | 1 | E01 Platform | [overview](/05-specs/01-platform/01-overview/) | Scaffold / CI stub |
-| 2 | E02 Users | [specify](/05-specs/02-users/02-specify/) + contracts | Mock IdP until Okta tenant |
+| 2 | E02 Users | [specify](/05-specs/02-users/02-specify/) + contracts | Mock IdP until Auth0 tenant |
 | 3 | E03 Configuration | [specify](/05-specs/03-configuration/02-specify/) + contracts | Flag fixtures OK |
 | 4 | One domain | Prefer [E07](/05-specs/07-portfolio/02-specify/) or [E05](/05-specs/05-my-team/02-specify/) | Fixtures / empty / `unavailable` OK |
 | later | E04 Home | [overview](/05-specs/04-home/01-overview/) | Wire as domains land |
@@ -102,7 +102,7 @@ Live vs fixture for fly-in vs pilot: [prd §5.2](/product/prd/#52-live-vs-fixtur
 | Developers | Build from specify, contracts, and approved Figma; fixtures when blocked |
 | Project manager | Sequencing, demos, client chase, change control, weekly burn-down |
 | Discovery consult | ADR / scope / field-map deadlocks, pilot readiness, “does this violate an ADR?” |
-| OnePoint / Callaway | Data quality, Okta / Azure / vault / feed, SF field maps ([status](/04-integrations/status/)) |
+| OnePoint / Callaway | Data quality, Auth0 / Azure / vault / feed, SF field maps ([status](/04-integrations/status/)) |
 
 ### Consult SLA
 
@@ -136,7 +136,7 @@ If consult is unavailable: stub, fixture, or `unavailable`. Park the product que
 
 | Rule | Detail |
 |---|---|
-| Allowed | Deterministic mocks when Okta, Salesforce, vault, or feed are not ready |
+| Allowed | Deterministic mocks when Auth0, Salesforce, vault, or feed are not ready |
 | Labeled | Demo copy must not imply live Orion / eMoney accuracy when data is fixture |
 | Never | Fabricate holdings, performance, allocation, or net worth that look like a real household |
 | Missing live data | Empty list or `unavailable` |

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Secure customer documentation portal — Astro Starlight + Netlify Edge auth",
   "scripts": {
+    "import": "node scripts/import-docs.mjs",
     "dev": "astro dev",
     "start": "netlify dev --offline",
     "build": "astro build",

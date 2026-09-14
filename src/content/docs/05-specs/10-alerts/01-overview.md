@@ -2,16 +2,16 @@
 title: "E10 Action Required — Client Overview"
 ---
 
-> Discovery package entry for E10. In-app bell badge and Home Action Required list for concrete client tasks — signatures, broken links, profile proposal outcomes — with deep links into domain packs.  
+> Discovery package entry for E10. In-app bell badge and Home Action Required list for concrete client tasks — broken links and profile proposal outcomes — with deep links into domain packs.  
 > Behaviour SoT: [02-specify.md](/05-specs/10-alerts/02-specify/) — specify wins if this overview and specify disagree.  
 > Not included: Sprint plans, task lists, GWT suites, separate UAT files, runbooks (delivery / QA own those after handoff).  
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
-| Package version | 1.0.0 |
-| Date | 2026-07-17 |
+| Package version | 1.0.2 |
+| Date | 2026-09-12 |
 | Specify | [02-specify.md](/05-specs/10-alerts/02-specify/) (stories + NFRs) |
 | API contract | [05-contracts/openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/) |
 | Computation contract | [05-contracts/computation.md](/05-specs/10-alerts/05-contracts/computation/) |
@@ -45,7 +45,7 @@ E10 establishes the attention surface: **middleware computes open alerts from up
 |---|---|---|
 | Badge | Matches open alert count (`status = open`) | §8 Path 1 · **AR-01** · **NFR-02** |
 | Home list | Same open items as badge; title **Action Required** | §8 Path 1 · **AR-02** |
-| Deep links | Correct domain screen per `alertType` | §8 Path 2 · **AR-03**–**AR-05**, **AR-07** |
+| Deep links | Correct domain screen per `alertType` | §8 Path 2 · **AR-03**, **AR-05**, **AR-07** |
 | Resolve | Clears when underlying issue fixed; badge decrements | §8 Path 3 · **AR-08** |
 | Refresh | New alerts after sync / pull-to-refresh | §8 Path 3 · **AR-09** |
 | Concrete only | No marketing placeholders or advisor-authored custom tasks | **NFR-05** · [ADR-016](/01-constitution/constitution/#adr-016--v1-action-required--concrete-items-only) |
@@ -61,7 +61,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 - Notification bell with badge count (**AR-01**)  
 - Home **Action Required** section (**AR-02**)  
 - Deep-link routing by type (**AR-03**)  
-- Alert types: `document_signature_pending`, `linked_account_broken`, `profile_proposal_decided` (**AR-04**, **AR-05**, **AR-07**)  
+- Alert types: `linked_account_broken`, `profile_proposal_decided` (**AR-05**, **AR-07**)  
 - Recompute and resolve on upstream change (**AR-08**, **AR-09**)  
 - Empty state when nothing pending  
 
@@ -94,7 +94,6 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 | Empty state | Badge hidden; Home section shows **You're all caught up** |
 | Computation | Middleware-computed from synced SF, vault, eMoney data ([computation.md](/05-specs/10-alerts/05-contracts/computation/)) |
 | Persistence | Virtual compute at read time ([ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model) Accepted); dismiss state for informational alerts may be stored in middleware |
-| Document signatures | Hidden when `documents_enabled` false; sign UX owned by [E09](/05-specs/09-documents/02-specify/) |
 | Broken links | Hidden when planning/linked-account flags false; relink UX owned by [E08](/05-specs/08-planning/02-specify/) |
 | UI | Figma is layout authority; specify defines data and business rules only |
 | Copy | Client-safe strings only (no Salesforce API names in messages) |
@@ -142,7 +141,6 @@ Operational blockers: [status.md](/04-integrations/status/). Upstream pack slip 
 | Hook | Relationship | Doc |
 |---|---|---|
 | Home | Bell + Action Required section wiring | [04-home/01-overview.md](/05-specs/04-home/01-overview/) |
-| Documents | `document_signature_pending` → needs-signature | [09-documents DOC-03 / DOC-07](/05-specs/09-documents/02-specify/) |
 | Planning | `linked_account_broken` → relink | [08-planning PL-09](/05-specs/08-planning/02-specify/#pl-09--relink-broken-account) |
 | Users / Profile | `missing_required_field`, `profile_proposal_decided` | [02-users C-08, C-25, A-09](/05-specs/02-users/02-specify/) |
 | Configuration | Domain flags gate emission | [03-configuration CFG-04](/05-specs/03-configuration/02-specify/#cfg-04--publish-the-domain-option-catalog) |
@@ -163,10 +161,9 @@ These three paths are the **client acceptance bar** for E10. Field lists and emi
 
 ### Path 2 — Deep links
 
-1. Tap `document_signature_pending` → Docs needs-signature context (**AR-03**, **AR-04**).  
-2. Tap `linked_account_broken` → Planning relink flow (**AR-05**).  
-3. Tap `profile_proposal_decided` → Profile decision (**AR-07**).  
-4. *(Should)* When **C-08** / **AR-06** ship: tap `missing_required_field` → Profile missing-field form.
+1. Tap `linked_account_broken` → Planning relink flow (**AR-05**).  
+2. Tap `profile_proposal_decided` → Profile decision (**AR-07**).  
+3. *(Should)* When **C-08** / **AR-06** ship: tap `missing_required_field` → Profile missing-field form.
 
 ### Path 3 — Resolve and refresh
 
@@ -192,6 +189,9 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 |---|---|---|
 | Alert copy freeze + client acceptance | Neopix design · Client | N for build; Y for live demo polish |
 | Missing-field list confirmation (AR-06 Should) | Client / SF | N — Should, not Must baseline |
+| `actionDeepLink` route syntax confirmation | Neopix mobile | N — routes tabled in [openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/) and middleware-chosen until confirmed |
+| eMoney external id on E08 `LinkedAccount` so a client can match `relatedEntityId` to a row | Neopix (E08) | N — AR-05's destination is the screen, not one row |
+| A buildable trigger for `planning_update` (AR-10) — eMoney `Plan` carries no `asOf` | Client / SF · Discovery | N — Should, and not emitted until there is one |
 | Action Required / bell Figma | Neopix | Done |
 | Advisor-authored Action Required items | Product | N — Won't until ADR |
 | OS push | — | N — **AR-14** Won't · [ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope) |

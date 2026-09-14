@@ -52,7 +52,7 @@ One-line definitions. Depth lives in the linked docs.
 | Data as of | Timestamp on financial figures; daily cadence, not live market data |
 | Effective flags | Resolved feature map on `/me` after platform ∩ firm ∩ book ∩ household merge ([ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution)) |
 | Household | CRM grouping of clients and financial accounts (Orion child Account is the usual flag/target unit) |
-| Person Account | Salesforce person record for a client; email aligns with Okta username on invite |
+| Person Account | Salesforce person record for a client; email aligns with Auth0 username on invite |
 | Book | Advisor’s book of business — households they may configure or preview |
 | portfolio_orion | Orion managed-AUM allocation taxonomy (Portfolio tab) |
 | planning_combined | eMoney planning allocation taxonomy (Planning tab) — never merged with Orion classes |
@@ -66,7 +66,7 @@ One-line definitions. Depth lives in the linked docs.
 
 | Term | Meaning |
 |---|---|
-| Client | End user of the React Native app (Okta login) |
+| Client | End user of the React Native app (Auth0 login) |
 | Advisor | Configures households and invites in Salesforce; no mobile advisor login |
 | Administrator | Firm/book policy in Salesforce; optional audited login-as-client on the native app |
 | LWC | Lightning Web Component — Salesforce UI for advisor/admin config and preview |
@@ -80,8 +80,8 @@ One-line definitions. Depth lives in the linked docs.
 
 | Party | Role |
 |---|---|
-| Neopix | Middleware, mobile, preview web, Figma, SF→MW sync, Okta wiring, adapters |
+| Neopix | Middleware, mobile, preview web, Figma, SF→MW sync, Auth0 wiring, adapters |
 | Callaway | Salesforce field map, LWC, preference objects, invite actions |
-| OnePoint | Data in SF (Orion/eMoney), vault & feed, Azure / Okta / store accounts |
+| OnePoint | Data in SF (Orion/eMoney), vault & feed, Azure / Auth0 / store accounts |
 
 Detail: [prd §8](/product/prd/) · [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-integration-boundary).

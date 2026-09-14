@@ -1,13 +1,34 @@
 openapi: 3.1.0
 info:
   title: OnePoint Identity API
-  version: 1.0.0
+  version: 1.2.0
   description: |
     Middleware contracts for OnePoint Users and Identity. Client endpoints use an
-    Okta-issued JWT. Salesforce-to-middleware actions accept either the
+    Auth0-issued JWT. Salesforce-to-middleware actions accept either the
     `sfServiceAuth` bearer credential or the `sfWebhookApiKey` credential.
     Authentication failures MUST use an opaque message and must not disclose
     whether a user, account, invitation, or portal mapping exists.
+
+    Two routes are unauthenticated by necessity — `POST /api/v1/links/redeem` and
+    `POST /api/v1/auth/request-reset`. At both points the client has no session, which
+    is the whole reason the route exists. Each answers identically whatever it is
+    given, so neither can be used to discover whether an invitation, a reset request,
+    or an account exists (NFR-07).
+
+    Salesforce sends every client-facing message — invitation and password reset alike
+    (ADR-048). Middleware provisions the identity and mints the link; it never composes
+    or dispatches mail. The invite, resend and advisor-reset calls are therefore
+    synchronous and return the finished link in the response body (ADR-053): a `202`
+    carries no link, and Salesforce cannot send without one.
+
+    Rate limiting comes in two kinds and only one of them is documented per
+    operation. Every operation except the proposal-decision call-out sits behind a
+    transport-level limiter that answers `429` with `RateLimit-*` headers; that is
+    uniform and is not repeated on each operation. Where an operation additionally
+    declares `429`, the limit is a business rule from the specification — one invite
+    per Person Account per five minutes (A-01), one resend per 60 seconds and three
+    per 24 hours (A-02), three password resets per 24 hours (A-05) — and a client
+    must handle it as a domain outcome, not a retry hint.
 servers:
   - url: https://{host}
     description: Placeholder middleware endpoint
@@ -20,12 +41,29 @@ paths:
       tags: [Salesforce actions]
       summary: Create a client invitation
       description: |
-        Creates an invitation and begins identity/household provisioning. A-01:
-        at most one successful create per Person Account in five minutes.
+        A-01 / ADR-053. Completes provisioning and answers `200` with the finished
+        link — Salesforce sends the message and cannot do so without one, so there is
+        nothing useful to defer. The call creates the invite record, provisions the
+        identity, mints the invite token, and returns `id`, `sfPersonAccountId`,
+        `status`, `idpSubject` and `appLink` in one response.
+
+        The person's details arrive in the request body rather than being read back out
+        of Salesforce, which keeps a multi-object CRM read out of the advisor's click and
+        makes the invitation independent of middleware's Salesforce read credentials.
+        The identity graph — parent account, households, financial accounts — is
+        projected afterwards by S-01, off the response path (ADR-054).
+
+        A refusal means nothing happened: `400`, `409` and `429` leave no identity, no
+        token and no invite record. `409 open_invite_exists` is not a retry signal — it is the
+        instruction to use resend.
+
+        A-01: at most one successful create per Person Account in five minutes.
         Responses may include standard rate-limit headers.
       security:
         - sfServiceAuth: []
         - sfWebhookApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -33,35 +71,60 @@ paths:
             schema:
               $ref: '#/components/schemas/InviteRequest'
       responses:
-        '202':
-          $ref: '#/components/responses/InviteAccepted'
+        '200':
+          $ref: '#/components/responses/InviteResult'
         '400':
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/invites/{inviteId}/resend:
     post:
       tags: [Salesforce actions]
       summary: Resend a client invitation
       description: |
+        A-02 / ADR-053. Answers `200` with a **new** `appLink` for Salesforce to write
+        over its field and send again. The identity, the `ClientUser` and the invite row
+        are reused, never recreated; only the token is new.
+
+        The previous token is revoked at the moment the new one is issued, so only the
+        newest message can activate the account and a forwarded or leaked earlier mail is
+        inert.
+
         A-02: successful resends are limited to one per 60 seconds and three in
         a rolling 24-hour period. Responses may include standard rate-limit headers.
+        Failed sends consume neither budget, and the Salesforce control must call this
+        route — a send that does not traverse it bypasses both limits.
       security:
         - sfServiceAuth: []
         - sfWebhookApiKey: []
       parameters:
         - $ref: '#/components/parameters/InviteId'
+      requestBody:
+        required: false
+        description: |
+          Optional. A-06 displays `Mobile_Invite_Last_Resent_By__c`, and the actor has to
+          arrive from Salesforce for that field to hold anything; omitting the body leaves
+          it blank, which is honest. No person fields — A-02 re-reads the current
+          `PersonEmail`.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteResendRequest'
       responses:
-        '202':
-          $ref: '#/components/responses/InviteAccepted'
+        '200':
+          $ref: '#/components/responses/InviteResult'
         '404':
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/invites/{inviteId}/cancel:
     post:
       tags: [Salesforce actions]
@@ -73,11 +136,13 @@ paths:
         - $ref: '#/components/parameters/InviteId'
       responses:
         '200':
-          $ref: '#/components/responses/InviteAccepted'
+          $ref: '#/components/responses/InviteResult'
         '404':
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/portal/enable:
     post:
       tags: [Salesforce actions]
@@ -94,6 +159,8 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/portal/disable:
     post:
       tags: [Salesforce actions]
@@ -108,6 +175,8 @@ paths:
           $ref: '#/components/responses/PortalAction'
         '404':
           $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/portal/remove:
     post:
       tags: [Salesforce actions]
@@ -122,27 +191,138 @@ paths:
           $ref: '#/components/responses/PortalAction'
         '404':
           $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
   /api/v1/portal/reset-password:
     post:
       tags: [Salesforce actions]
       summary: Start an advisor password reset
       description: |
-        A-05: successful reset requests are limited to three per Person Account
-        in a rolling 24-hour period. Responses may include standard rate-limit headers.
+        A-05 / ADR-053. Answers `200` with `resetLink` — the same opaque-token mechanism
+        as the invitation, distinguished only by its purpose (ADR-052). Salesforce
+        initiated the call, so the link rides the response exactly as the invite link
+        does, and Salesforce sends the reset message from its second template.
+
+        Guard: `Mobile_Status__c` must be `active`. A-05: successful reset requests are
+        limited to three per Person Account in a rolling 24-hour period. Responses may
+        include standard rate-limit headers.
+
+        The client-initiated path is `POST /api/v1/auth/request-reset` (C-04) and answers
+        differently on purpose — it has no advisor to report to and must not confirm that
+        an account exists.
       security:
         - sfServiceAuth: []
         - sfWebhookApiKey: []
       requestBody:
         $ref: '#/components/requestBodies/PortalAction'
       responses:
-        '202':
-          $ref: '#/components/responses/PortalAction'
+        '200':
+          $ref: '#/components/responses/PasswordResetStarted'
         '404':
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
+  /api/v1/links/redeem:
+    post:
+      tags: [Client]
+      summary: Exchange an invitation or reset token for a set-password URL
+      description: |
+        C-01 / ADR-052. The client opens `https://{mobile-host}/invite/{token}` or
+        `.../reset/{token}`, presses Continue, and the app posts the token here.
+        Middleware validates it and mints a **freshly created** identity-provider
+        set-password link at that moment. The token itself is not a provider credential
+        and bears no cryptographic relationship to one — it names an invitation or a
+        reset request and authorises nothing until it is exchanged here.
+
+        Named `/links/redeem` rather than `/invites/redeem` because the same mechanism
+        serves both messages. Two routes would mean two sets of revocation rules, and
+        they would drift.
+
+        **Unauthenticated, and no security scheme applies.** The client has no session
+        yet, which is precisely what this route exists to give them. It therefore carries
+        the protections of any credential-redemption endpoint.
+
+        **One failure shape.** Malformed, unknown, revoked, spent, and a token belonging
+        to a disabled or removed client all answer `400` with `link_invalid` and the same
+        message. Telling them apart would tell someone probing which of their guesses
+        named a real invitation, which is the enumeration NFR-07 refuses. Lookup is
+        constant-time.
+
+        **Opening the link does not spend the token.** Corporate mail scanners fetch URLs
+        before a person ever sees them, and a token spent by a scanner kills the
+        invitation in transit. The token is spent when the password is successfully set.
+        Redemption is idempotent for `expiresIn` seconds from the first call, so a client
+        who loses signal, closes the app, or returns to the mail can resume without
+        asking an advisor for a new invitation; a repeat call inside the window does not
+        extend it.
+
+        Rate limited **per source address** — there is no subject to partition on, and the
+        legitimate traffic is one click per client per invitation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRedeemRequest'
+      responses:
+        '200':
+          description: |
+            A provider set-password URL, valid for the short time the client needs it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkRedeemResponse'
+        '400':
+          description: |
+            The token cannot be redeemed. Always `{"code":"link_invalid"}` with the same
+            message, whatever the underlying reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: link_invalid
+                message: This invitation is no longer valid.
+  /api/v1/auth/request-reset:
+    post:
+      tags: [Client]
+      summary: Request a password-reset message by email address
+      description: |
+        C-04. The client cannot authenticate — that is what forgot-password means — so
+        this route is unauthenticated and no security scheme applies.
+
+        **Always `202`, always an empty body, whoever asks.** An unknown address, a
+        disabled client and a removed client produce exactly what a valid address
+        produces. A response that differs when the account exists is an
+        account-enumeration oracle, and the status code is not the only way to leak one:
+        the Salesforce dispatch runs **off the response path**, because a reply that is
+        measurably slower when the account exists says the same thing a `404` would.
+
+        When the address resolves to an active client, middleware mints a reset token and
+        calls Salesforce to send the message (ADR-048) — middleware never dispatches
+        mail. The per-account limits (one request per 60 seconds, three per rolling 24
+        hours) are applied silently, for the same reason; a separate per-source bucket
+        sits in front of them, because a per-account limit alone does not stop one caller
+        spraying thousands of different addresses.
+
+        The address is normalised (trimmed, lowercased) before lookup. Redemption of the
+        resulting link is `POST /api/v1/links/redeem`, unchanged. On a successful password
+        set every refresh token is revoked (C-26).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: |
+            Accepted. Empty body. This is the only success or failure the caller ever
+            sees, and it carries no information about whether an account exists.
   /api/v1/me:
     get:
       tags: [Client]
@@ -189,10 +369,30 @@ paths:
                 $ref: '#/components/schemas/Profile'
         '401':
           $ref: '#/components/responses/OpaqueAuthenticationError'
+        '403':
+          description: |
+            `feature_disabled` - `profile_enabled` is false for this household (C-06:
+            "Unauthorized or profile_enabled false - screen is not available").
+
+            Declared on all five client profile routes. The domain is refused once, so
+            the code and message are identical across them; the app falls back to More
+            rather than rendering an empty screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     patch:
       tags: [Client]
       summary: Validate an editable profile draft
-      description: Does not modify Salesforce; submit a validated draft as a proposal.
+      description: |
+        C-07, pre-submit. Validates and normalises a draft and returns it; it does **not** modify
+        Salesforce and does not create a proposal. The client submits the validated draft to
+        `POST /api/v1/profile/proposals`.
+
+        Pure validation: it reads no stored values, so the response reflects only what was sent.
+        Normalisation trims and collapses blanks to null. Field rules are deliberately permissive
+        (10-15 digits for phone after stripping punctuation) because Salesforce, not middleware, is
+        the authority on what the CRM accepts.
       security:
         - bearerAuth: []
       requestBody:
@@ -203,16 +403,97 @@ paths:
               $ref: '#/components/schemas/Profile'
       responses:
         '200':
-          description: Validated draft.
+          description: The normalised draft. Not persisted.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Profile'
         '400':
-          $ref: '#/components/responses/Error'
+          description: |
+            `profile_draft_invalid`, carrying `fieldErrors` - an array of `{ field, message }` so the
+            app can mark the offending inputs inline rather than showing one message for the form.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/OpaqueAuthenticationError'
+        '403':
+          description: |
+            `feature_disabled` - `profile_enabled` is false for this household (C-06:
+            "Unauthorized or profile_enabled false - screen is not available").
+
+            Declared on all five client profile routes. The domain is refused once, so
+            the code and message are identical across them; the app falls back to More
+            rather than rendering an empty screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/profile/completeness:
+    get:
+      tags: [Client]
+      summary: Report which required profile fields are still empty
+      description: |
+        C-08. Drives the Personal Information attention cue and the
+        missing_required_field alert. The phone requirement is satisfied when
+        either phone field carries a value.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current completeness for the authenticated client.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileCompleteness'
+        '401':
+          $ref: '#/components/responses/OpaqueAuthenticationError'
+        '403':
+          description: |
+            `feature_disabled` - `profile_enabled` is false for this household (C-06:
+            "Unauthorized or profile_enabled false - screen is not available").
+
+            Declared on all five client profile routes. The domain is refused once, so
+            the code and message are identical across them; the app falls back to More
+            rather than rendering an empty screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/profile/proposals:
+    get:
+      tags: [Client]
+      summary: List the client's non-pending profile proposals
+      description: |
+        C-25. Keeps the outcome available through a Profile refresh even when
+        alert delivery is delayed. Excludes the pending proposal, which is
+        reported on the profile itself as `editStatus` (C-07).
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Decided proposals, newest first; may be empty.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProposalDecisionSummary'
+        '401':
+          $ref: '#/components/responses/OpaqueAuthenticationError'
+        '403':
+          description: |
+            `feature_disabled` - `profile_enabled` is false for this household (C-06:
+            "Unauthorized or profile_enabled false - screen is not available").
+
+            Declared on all five client profile routes. The domain is refused once, so
+            the code and message are identical across them; the app falls back to More
+            rather than rendering an empty screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     post:
       tags: [Client]
       summary: Submit profile changes for staff review
@@ -232,9 +513,118 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProfileProposal'
         '400':
-          $ref: '#/components/responses/Error'
+          description: |
+            `profile_draft_invalid`, carrying a `fieldErrors` array of `{ field, message }` - the
+            same shape `PATCH /api/v1/profile` returns, because the write path re-runs the same
+            rules rather than trusting the draft was validated first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/OpaqueAuthenticationError'
+        '403':
+          description: |
+            `feature_disabled` - `profile_enabled` is false for this household (C-06:
+            "Unauthorized or profile_enabled false - screen is not available").
+
+            Declared on all five client profile routes. The domain is refused once, so
+            the code and message are identical across them; the app falls back to More
+            rather than rendering an empty screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/profile/proposals/{proposalId}/decision:
+    post:
+      tags: [Salesforce actions]
+      summary: Record the staff decision on a profile proposal
+      description: |
+        A-09 to C-25. Salesforce reports the approve / reject outcome after the
+        LWC queue acts. Service credential only — never an end-user token.
+        Idempotent, so a retried call-out is safe.
+      security:
+        - sfServiceAuth: []
+        - sfWebhookApiKey: []
+      parameters:
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposalDecisionRequest'
+      responses:
+        '204':
+          description: Decision recorded, or already recorded with the same value.
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          description: No such proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The proposal is no longer decidable — it already carries a decision, **or it has
+            been superseded** by a newer pending submission from the same client. The second
+            case is what staff hit working a stale queue row, and refusing it is what stops an
+            approval writing back values the client has already replaced (A-09).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/ServiceCredentialRejected'
+  /api/v1/auth/password-changed:
+    post:
+      tags: [Client]
+      summary: Signal that an IdP-hosted password change succeeded
+      description: |
+        C-09. The change itself happens in the IdP's hosted challenge — middleware
+        never sees a password. Its only job is to revoke every device's refresh
+        token, including the caller's (C-26).
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: All refresh tokens revoked; the client signs in again.
+        '401':
+          $ref: '#/components/responses/OpaqueAuthenticationError'
+  /api/v1/legal:
+    get:
+      tags: [Client]
+      summary: Get the current legal document URLs and version ids
+      description: |
+        C-11, C-12, and C-24. Returns the Terms of Use and Privacy Policy URLs
+        and their current version ids from middleware configuration. The URLs are
+        never embedded in the app binary. The version ids returned here are the
+        values the client submits to POST /api/v1/legal/accept.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current legal configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalConfig'
+        '401':
+          $ref: '#/components/responses/OpaqueAuthenticationError'
+        '503':
+          description: |
+            Legal configuration is unavailable; Home remains blocked and the
+            client is shown a retryable state (C-24).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/legal/accept:
     post:
       tags: [Client]
@@ -258,12 +648,40 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/OpaqueAuthenticationError'
+  /api/v1/admin/clients:
+    get:
+      tags: [Administration]
+      summary: List enabled client users
+      description: |
+        AD-02. Middleware is the system of record for this list; last login comes
+        from ClientUser.last_login_at, not the Salesforce write-back field. Each
+        row carries the Person Account Id for a Salesforce deep-link.
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: A page of enabled clients; items may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientUserPage'
+        '403':
+          $ref: '#/components/responses/Error'
   /api/v1/admin/impersonation/start:
     post:
       tags: [Administration]
       summary: Start impersonating an active client
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
       requestBody:
         required: true
         content:
@@ -290,7 +708,7 @@ paths:
       tags: [Administration]
       summary: End the active impersonation session
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
       responses:
         '204':
           description: Admin context restored; no active session is a no-op.
@@ -300,17 +718,32 @@ paths:
     get:
       tags: [Administration]
       summary: List impersonation audit history
+      description: |
+        AD-05. Paged rather than a bare array: NFR-06 retains sessions for two years, so
+        an unbounded response grows without limit and the one caller who needs this is an
+        auditor reading a window of it. Adopted into the contract 2026-08-17 to match the
+        shipped endpoint — the alternative was degrading a working endpoint to fit a
+        shape the contract had assumed rather than decided.
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
       responses:
         '200':
           description: Audit sessions, newest first.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ImpersonationSession'
+                $ref: '#/components/schemas/ImpersonationSessionPage'
         '403':
           $ref: '#/components/responses/Error'
   /api/v1/ops/sync-failures:
@@ -318,7 +751,7 @@ paths:
       tags: [Operations]
       summary: List failed identity and provisioning sync jobs
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
       responses:
         '200':
           description: Failed jobs; the list may be empty.
@@ -335,7 +768,7 @@ paths:
       tags: [Operations]
       summary: List in-progress identity and provisioning sync jobs
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
       responses:
         '200':
           description: In-progress jobs; the list may be empty.
@@ -352,7 +785,7 @@ paths:
       tags: [Operations]
       summary: Get invite funnel counts and conversion rates
       security:
-        - bearerAuth: []
+        - adminBearerAuth: []
       responses:
         '200':
           description: Middleware-calculated trailing seven- and thirty-day metrics.
@@ -368,7 +801,16 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Okta JWT used by the React Native client and privileged users.
+      description: Auth0 JWT identifying a client. Resolves to one ClientUser and its household.
+    adminBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        The same JWT format, but the principal must additionally carry the administrator role
+        claim. Used by every /admin and /ops operation; a valid client token is refused there with
+        403. Kept separate from bearerAuth so the contract states the requirement rather than
+        leaving it to be inferred from the 403.
     sfServiceAuth:
       type: http
       scheme: bearer
@@ -384,6 +826,22 @@ components:
       name: inviteId
       in: path
       required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        ADR-053 — **required** on create, not optional. The call is synchronous and
+        blocking, so a call-out that times out on the Salesforce side and is retried is a
+        realistic outcome rather than a theoretical one, and it must not produce a second
+        identity. A repeated key returns the original result, including the original
+        `appLink`; it does not mint a new token.
+
+        Callaway chooses the value. A Person Account Id plus the action timestamp
+        (`001V9000004xYzAIAU:20260819T143012Z`) is enough — it is stable across the
+        retries of one click and different for the next one.
       schema:
         type: string
   headers:
@@ -417,6 +875,14 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    ServiceCredentialRejected:
+      description: |
+        The Salesforce service credential was missing or wrong. Distinct from the opaque client
+        error: the caller is a trusted system, so nothing is being concealed from an end user.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     OpaqueAuthenticationError:
       description: Authentication failed. Message is opaque to prevent account enumeration.
       content:
@@ -441,8 +907,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    InviteAccepted:
-      description: Invitation action accepted or completed.
+    InviteResult:
+      description: |
+        The invitation action completed. Named for the result rather than for acceptance
+        because nothing is deferred any more: under ADR-053 the work is done by the time
+        this is written, and create and resend carry the link Salesforce needs in order
+        to send.
       content:
         application/json:
           schema:
@@ -459,6 +929,29 @@ components:
                 type: string
               mobileStatus:
                 $ref: '#/components/schemas/Mobile_Status'
+    PasswordResetStarted:
+      description: |
+        A-05. The reset token was minted and the link is returned for the Salesforce
+        template to merge. Middleware sends nothing (ADR-048).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sfPersonAccountId, mobileStatus, resetLink]
+            properties:
+              sfPersonAccountId:
+                type: string
+              mobileStatus:
+                $ref: '#/components/schemas/Mobile_Status'
+              resetLink:
+                type: string
+                format: uri
+                description: |
+                  The ready-to-merge `https://{mobile-host}/reset/{token}` URL. Same
+                  mechanism as `appLink`, different purpose, and subject to the same
+                  handling: it is a secret, it is returned exactly once, and it is never
+                  logged or written to Salesforce field history. Issuing a new reset link
+                  revokes whatever reset link was live for that client.
   schemas:
     Error:
       type: object
@@ -476,16 +969,49 @@ components:
     InviteStatus:
       type: string
       enum: [not_invited, pending, syncing, sent, accepted, failed, cancelled]
+      description: |
+        `syncing` is no longer produced on the invite path (ADR-053): provisioning
+        completes inside the call, so a successful create answers `sent` and nothing
+        observes an intermediate state. The value is retained in the enum and in the
+        Salesforce picklist for records that already carry it.
     InviteRequest:
       type: object
-      required: [sfPersonAccountId]
+      description: |
+        ADR-054 — the person arrives in the body rather than being read back out of
+        Salesforce. Only an email address and a first name are needed to create an
+        identity; the household graph is projected afterwards by S-01. Salesforce remains
+        the system of record for every value here, and S-01 re-reads them on each pass, so
+        drift self-corrects within the sync window.
+      required: [sfPersonAccountId, personEmail, firstName]
       properties:
         sfPersonAccountId:
           type: string
-          description: Salesforce Person Account identifier.
+          description: |
+            Salesforce Person Account identifier. The join key for the projection, the
+            status write-backs and `/me` resolution.
         actorSfUserId:
           type: string
-          description: Salesforce advisor initiating the action.
+          description: |
+            Salesforce advisor initiating the action. Audit only — written to
+            `Mobile_Invited_By__c` and never checked; eligibility is enforced in
+            Salesforce before the call is made.
+        personEmail:
+          type: string
+          format: email
+          description: |
+            `Account.PersonEmail`. Becomes the identity-provider username (ADR-007), so a
+            wrong value produces an account nobody can sign into. The provider enforces
+            one user per address on the connection, which is what makes the C-04 email
+            lookup unambiguous.
+        firstName:
+          type: string
+          description: |
+            `Account.FirstName`. Used for the provider profile, `displayName`, and the
+            single-letter `avatarInitials` — one letter, because the surname is not held
+            (ADR-050).
+        preferredName:
+          type: string
+          description: Optional. Shown in place of `firstName` when set (C-05).
     Invite:
       type: object
       required: [id, sfPersonAccountId, status]
@@ -501,6 +1027,39 @@ components:
         lastResentAt:
           type: string
           format: date-time
+        idpSubject:
+          type: string
+          description: |
+            ADR-053 — the identity-provider subject (`sub`) of the account just
+            provisioned, written back to `Okta_User_Id__c`. Present on create and resend
+            once provisioning has completed, which under a synchronous invite is before
+            this response is written. It identifies an account; it authorises nothing.
+        appLink:
+          type: string
+          format: uri
+          description: |
+            C-01 / ADR-052 — the ready-to-merge entry URL,
+            `https://{mobile-host}/invite/{token}`. Present on create and resend; absent
+            on cancel, which revokes the token and leaves Salesforce nothing to send.
+
+            The token inside it is opaque, single-use and non-expiring, and it is NOT the
+            identity provider's set-password URL: it authorises nothing until middleware
+            exchanges it for a freshly minted provider link at click time
+            (`POST /api/v1/links/redeem`). That indirection is what keeps an
+            account-takeover credential out of the CRM and what makes A-01's
+            "invitations do not expire" true when an advisor saves now and sends later.
+
+            **The token is not returned on its own, by design.** ADR-048's boundary clause
+            has middleware supply one finished URL and the Salesforce template place it
+            without assembling anything; a response carrying a bare token would invite
+            exactly the concatenation that clause forbids, and split the C-01 deep-link
+            scheme across two deploys.
+
+            Possession of the link permits activation, so it is handled as a secret: it is
+            returned exactly once, held only as a hash (`client_links.token_hash`), and
+            never logged or written to Salesforce field history. Resend returns a **new**
+            value and revokes the previous one, so the Salesforce field must be
+            overwritten before the message is sent.
     PortalActionRequest:
       type: object
       required: [sfPersonAccountId]
@@ -509,6 +1068,53 @@ components:
           type: string
         actorSfUserId:
           type: string
+    InviteResendRequest:
+      type: object
+      properties:
+        actorSfUserId:
+          type: string
+          description: |
+            Salesforce advisor initiating the resend. Audit only — written to
+            `Mobile_Invite_Last_Resent_By__c` and never checked.
+    LinkRedeemRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: |
+            The opaque token from the path of the invitation or reset link, sent on its
+            own. 256 bits of randomness, base64url — no structure and nothing derivable
+            from it. A missing or empty value is answered exactly like a wrong one.
+    LinkRedeemResponse:
+      type: object
+      required: [setPasswordUrl, expiresIn]
+      properties:
+        setPasswordUrl:
+          type: string
+          format: uri
+          description: |
+            An identity-provider hosted set-password page, minted at this moment for this
+            client. This — not the token — is the short-lived credential, which is why it
+            is created here and never earlier: nothing needs to survive the interval
+            between an advisor saving an invitation and sending it.
+        expiresIn:
+          type: integer
+          description: |
+            Seconds for which the same token may be redeemed again, counted from the
+            first redemption. It is the idempotency window, not the life of
+            `setPasswordUrl` and not the life of the invitation, which does not expire.
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          description: |
+            The address the client types into the forgot-password screen. Normalised
+            (trimmed, lowercased) before lookup. Whether it matches anything is never
+            reported back.
     MeResponse:
       type: object
       required: [ready, user, household, flags, legalAcceptanceNeeded]
@@ -525,6 +1131,19 @@ components:
               type: string
             displayName:
               type: string
+            preferredName:
+              type: string
+            avatarInitials:
+              type: string
+              maxLength: 4
+              description: Computed; used when no photo is present (C-05).
+            clientSince:
+              type: string
+              format: date
+              description: |
+                Person Account CreatedDate, date part only. Omitted when
+                unavailable; the client renders an em dash rather than a
+                substitute value (C-05, C-06).
             mobileStatus:
               $ref: '#/components/schemas/Mobile_Status'
         household:
@@ -537,16 +1156,25 @@ components:
             type: boolean
         legalAcceptanceNeeded:
           type: boolean
+        impersonated:
+          type: boolean
+          default: false
+          description: |
+            AD-03. True while an administrator is acting as this client. Omitted from an ordinary
+            client response, so the app must treat absence as false.
     Profile:
       type: object
+      description: |
+        Surname, date of birth and SSN are not held and are never returned
+        (ADR-050). The client is addressed by firstName, or preferredName when
+        set. They are also rejected on the proposal request — a field the client
+        cannot see is not one they can ask to change.
       properties:
         firstName:
           type: string
-        lastName:
+        preferredName:
           type: string
-        dateOfBirth:
-          type: string
-          format: date
+          description: Shown in place of firstName when set (C-05).
         occupation:
           type: string
         employer:
@@ -567,13 +1195,88 @@ components:
               type: string
             postalCode:
               type: string
+        clientSince:
+          type: string
+          format: date
+          description: Person Account CreatedDate, date part only (C-06).
         suitability:
           type: object
-          additionalProperties: true
-        ssnLast4:
+          description: |
+            C-06 Must subset per data-model.md 1.2. liquidityNeeds is displayed by
+            C-06 but has no confirmed Salesforce API name yet, so it is not
+            defined here — do not invent the field or a substitute source. Add it
+            once the Callaway field audit resolves it.
+          properties:
+            riskTolerance:
+              type: string
+            timeHorizon:
+              type: string
+            investmentObjective:
+              type: string
+            incomeRange:
+              type: string
+            netWorthRange:
+              type: string
+            investmentExperience:
+              type: string
+              description: Optional extra; returned only when present.
+            lastReviewedAt:
+              type: string
+              format: date
+              description: Optional extra; returned only when present.
+            nextReviewAt:
+              type: string
+              format: date
+              description: Optional extra; returned only when present.
+        editStatus:
           type: string
-          pattern: '^\d{4}$'
-          description: Last four digits only; full SSN/TIN is never returned or accepted.
+          enum: [view, pending_review]
+          readOnly: true
+          description: Derived from the latest proposal; cleared after a decision (C-07).
+        pendingReviewSince:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Set while a pending proposal exists (C-07).
+        attentionRequired:
+          type: boolean
+          readOnly: true
+          description: |
+            True while the client has a proposal decision they have not seen
+            (C-25). Omitted when the caller cannot be resolved.
+
+            Served since 2026-09-11. This previously read "served once the E10
+            Action Required pack lands", on the reasoning that "unread" is alert
+            read-state which E02 does not hold. E02 holds it now:
+            `ProfileProposal.DecisionSeenAt` is the dismiss state ADR-036 permits
+            middleware to store, and it belongs to E02 because E02's own routes
+            set it — `GET /profile/proposals` clears it by being read, since that
+            is where the client sees the decision. Reading `GET /profile` does
+            not clear it; a cue that cleared itself by rendering would be gone
+            before it was read.
+
+            The alert itself is still not stored. ADR-036 puts alert types on
+            virtual compute at read time, so this is derived from the decision
+            rows on each request rather than read out of an alert table, and no
+            such table is owed.
+
+            The missing-field half of C-08 is **not** folded in here:
+            `GET /profile/completeness` answers it on its own and says which
+            fields, which a boolean cannot.
+        attentionBannerText:
+          type: string
+          readOnly: true
+          description: |
+            Proposal-decision or missing-field cue copy (C-08, C-25). Owned by the
+            E10 Action Required pack, which holds the copy; omitted until then.
+
+            Still omitted as of 2026-09-11, deliberately, while `attentionRequired`
+            beside it is now served. The state is E02's and is available; the
+            *wording* is not. E10's "alert copy freeze + client acceptance" is an
+            open item on its overview §9, and AR-02 requires client-safe strings
+            with no Salesforce API names in them. A boolean needs no copy, so it
+            ships; a banner string would have to be invented here and shown to
+            real clients ahead of the freeze, so it does not.
     ProfileProposal:
       type: object
       required: [fieldDiffs]
@@ -588,10 +1291,46 @@ components:
         fieldDiffs:
           type: object
           additionalProperties: true
+          description: |
+            Proposed values, keyed by the C-06 field names, carrying only what changed.
+
+            **Allow-list, not a free object.** Anything outside it is refused rather than
+            forwarded. Top level: `phone`, `mobilePhone`, `email`, plus the nested groups
+            `address` (`street`, `city`, `state`, `postalCode`) and `suitability`
+            (`riskTolerance`, `timeHorizon`, `investmentObjective`, `liquidityNeeds`,
+            `incomeRange`, `netWorthRange`). Suitability values pass through as text — the
+            reviewer applies them in Salesforce and middleware has no authority to rule on
+            what a valid risk tolerance is.
+
+            `lastName`, `dateOfBirth` and `ssnLast4` are rejected: they are not held
+            (ADR-050), so there is nothing for an approval to write. **This allow-list is
+            where that ADR is enforced** — it is the reason a client cannot reintroduce a
+            removed field by proposing it.
+
+            Caps: 4,000 characters serialised for the whole diff, 255 per text value. An
+            unbounded blob cannot be parked in the column or forwarded to Salesforce.
         submittedAt:
           type: string
           format: date-time
           readOnly: true
+    LegalConfig:
+      type: object
+      required: [termsUrl, termsVersion, privacyUrl, privacyVersion]
+      properties:
+        termsUrl:
+          type: string
+          format: uri
+          description: HTTPS URL opened in an in-app browser (C-11).
+        termsVersion:
+          type: string
+          maxLength: 64
+        privacyUrl:
+          type: string
+          format: uri
+          description: HTTPS URL opened in an in-app browser (C-12).
+        privacyVersion:
+          type: string
+          maxLength: 64
     LegalAcceptRequest:
       type: object
       required: [termsVersion, privacyVersion]
@@ -600,6 +1339,162 @@ components:
           type: string
         privacyVersion:
           type: string
+    ImpersonationSessionPage:
+      type: object
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImpersonationSession'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    ClientUserPage:
+      type: object
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientUserSummary'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    ClientUserSummary:
+      type: object
+      required: [id, sfPersonAccountId, status]
+      properties:
+        id:
+          type: string
+        sfPersonAccountId:
+          type: string
+          description: Used to deep-link the Person Account in Salesforce.
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        status:
+          $ref: '#/components/schemas/Mobile_Status'
+        lastLoginAt:
+          type: string
+          format: date-time
+          description: Middleware last_login_at, not Last_Mobile_Login__c.
+    ProfileCompleteness:
+      type: object
+      required: [complete, missingRequiredFields]
+      description: |
+        C-08. The required-field set is middleware configuration
+        (Profile:RequiredFields) — never hard-coded in the app binary.
+      properties:
+        complete:
+          type: boolean
+        missingRequiredFields:
+          type: array
+          items:
+            type: string
+    ProposalDecisionSummary:
+      type: object
+      required: [id, status]
+      description: |
+        C-25. Every proposal that is no longer pending, listed independently so a
+        newer decision does not overwrite an unread earlier one. `superseded`
+        appears alongside the two staff decisions: the client replaced that
+        submission with a later one, so nobody reviewed it and `reviewedAt` is
+        absent. Distinguishing it from `rejected` matters — one is the client's
+        own doing, the other is an answer they are owed.
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [approved, rejected, superseded]
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+        # DECLARED 2026-08-31, to catch the schema up with a field that had been served since
+        # 2026-08-30. It was the read half of a note the request schema already accepted, so the
+        # response carried a key the schema omitted — code ahead of contract, which is documentation
+        # debt rather than unbuilt behaviour, but it is the one field that makes a rejection
+        # actionable and a client coding to the schema alone had no reason to read it.
+        reviewNote:
+          type: string
+          maxLength: 500
+          description: |
+            Optional. The reviewer's note from `ProposalDecisionRequest.reviewNote`, shown to the
+            client — this is what tells a rejected client *what to fix* rather than only that the
+            submission was refused. Client-safe by definition: it is written to be read by the
+            person whose record it is.
+
+            **Omitted, never null, when there is none** — including on `superseded`, which nobody
+            reviewed. A null would be a value the app has to render an empty banner from; an absent
+            key is not. A decision recorded before Callaway's call-out ships carries no note either,
+            so absence is the ordinary case today and not an error state.
+    ProposalDecisionRequest:
+      type: object
+      # AGREED 2026-08-17, IMPLEMENTED 2026-08-30. These are the names Neopix proposed and Callaway
+      # accepted, and the endpoint now binds all of them: `status` decides, `reviewedAt` is stored as
+      # the reviewer sent it (middleware's clock stands in only when it is omitted), `reviewNote` is
+      # persisted and returned on ProposalDecisionSummary for C-25, and `proposalId` is checked
+      # against the path rather than trusted. A Salesforce call-out may now be built against this
+      # schema. Two notes for the caller:
+      #   - The superseded `decision` / `reviewedBySfUserId` names are still accepted, as a
+      #     transition window only. Build against the names below; the old pair is removed once
+      #     Callaway's call-out is deployed (salesforce.md §7, "Neopix MW lead confirms payload
+      #     shapes").
+      #   - `personAccountId` is in the agreed payload (salesforce.md §4) and the endpoint verifies it
+      #     against the proposal, refusing a mismatched pair with 400. It is absent from the
+      #     properties below — the schema, not the agreement, is what is behind here. Raised with the
+      #     spec owner; send it.
+      required: [proposalId, status]
+      properties:
+        proposalId:
+          type: string
+          description: |
+            Middleware's own id, generated before the call to Salesforce and echoed back with the
+            decision. Also in the path; carried in the body because that is the agreed payload and
+            because it is what Salesforce stores on the record. It is what matches an outcome to the
+            right request when a client submits more than once, or when the outbound call times out
+            after the Salesforce record was already created.
+        status:
+          type: string
+          enum: [approved, rejected]
+        reviewedAt:
+          type: string
+          format: date-time
+          description: |
+            A-09: "Approver identity and decision timestamp are recorded for audit." The reviewer's
+            clock, not middleware's — the audit answers when the person acted, not when the call
+            arrived.
+        reviewedBy:
+          type: string
+          maxLength: 32
+          description: |
+            The Salesforce User who approved or rejected. Optional so an existing call-out keeps
+            working, but a decision that arrives without it leaves the audit trail unable to say who
+            changed a client's record.
+        reviewNote:
+          type: string
+          maxLength: 500
+          description: |
+            Optional. C-25 shows the outcome to the client, and `Review_Note__c` already exists on
+            `Mobile_Profile_Proposal__c`. Without this the endpoint cannot carry the reason, so a
+            rejected client is told only that it was rejected. Client-safe by definition: it is
+            written to be read by the person whose record it is.
     ImpersonationSession:
       type: object
       required: [id, adminId, clientId, startedAt]
@@ -669,6 +1564,13 @@ components:
         acceptanceRate:
           type: number
           format: float
+          nullable: true
+          description: |
+            SP-03 — null when the denominator is zero. Middleware is the metric source of
+            record and reports an undefined rate as null rather than 0%, which would read
+            as a measured failure rather than an absence of data.
         firstLoginRate:
           type: number
           format: float
+          nullable: true
+          description: SP-03 — null when the denominator is zero. See `acceptanceRate`.

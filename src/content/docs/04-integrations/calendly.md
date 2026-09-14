@@ -1,19 +1,22 @@
 ---
-title: "Integration — Calendly (Scheduling)"
+title: "Integration — Calendar (Scheduling)"
 ---
+
+> **Moved to V2.** The provider is not decided, so this integration is not built in this delivery and
+> **MT-03** is Won't. Everything below describes the intended shape for V2 and is retained for that.
 
 > ADRs: [ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1) · [ADR-023](/01-constitution/constitution/#adr-023--neopix-sow-vs-client-integration-boundary)  
 > Pack contract: [E05 scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/) · Team SF: [E05 salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/) · Status: [status.md](/04-integrations/status/)
 
-Last updated: July 17, 2026
+Last updated: August 9, 2026 (moved to V2)
 
 ---
 
 ## 1. Purpose & scope
 
-Purpose: Clients book advisor time via **provider-agnostic** meeting URLs. Adapter this delivery is **Calendly**. Depth = deep-link / in-app WebView only ([ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)).
+Purpose: Clients book advisor time via **provider-agnostic** meeting URLs. The provider is not decided, so this integration is **moved to V2**. Depth = deep-link / in-app WebView only ([ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1)).
 
-### In scope (this delivery)
+### In scope (this delivery, moved to V2)
 
 - `SchedulingProvider` port → Calendly adapter (or static / mapped HTTPS URLs)  
 - Return `MeetingType.schedulingUrl` (+ display fields) on team APIs  

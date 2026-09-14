@@ -7,8 +7,8 @@ title: "E01 Platform & Discovery — Client Overview"
 > Not included: Sprint plans, task lists, GWT suites, UAT scripts, runbooks. Runtime pins wait for stack lock; use [engineering proposal](/06-engineering/tech-spec-proposal/) as guideline.
 > Shared conventions: [specs README](/05-specs/readme/) (MoSCoW, package shape, Discovery DoD, dependency graph).
 
-| Field | Value |
-|-------|-------|
+| | |
+|---|---|
 | Status | Discovery locked |
 | Package version | 1.0.0 |
 | Date | 2026-07-17 |
@@ -79,11 +79,11 @@ Documentation baselines
 
 | Item | Owner pack / note |
 |---|---|
-| Client invite, login, profile, Okta production wiring | [E02 Users](/05-specs/02-users/01-overview/) |
+| Client invite, login, profile, Auth0 production wiring | [E02 Users](/05-specs/02-users/01-overview/) |
 | Feature-flag catalog and advisor LWC behaviour | [E03 Configuration](/05-specs/03-configuration/01-overview/) |
 | Domain screens (Home content, Team, Insights, Portfolio, Planning, Docs, Alerts) | E04–E10 |
 | Live Salesforce sandbox sync with real household data | Blocked by [status.md](/04-integrations/status/); stub until ready |
-| Production Okta tenant, App Store / Play submission, security sign-off | [E11 Release](/05-specs/11-release/01-overview/) |
+| Production Auth0 tenant, App Store / Play submission, security sign-off | [E11 Release](/05-specs/11-release/01-overview/) |
 | Stack versions, Azure SKUs, CI/CD depth, cost model | [06-engineering/](/06-engineering/readme/) Phase B |
 | Client / product analytics (SDKs, funnels) | Won't — [ADR-022](/01-constitution/constitution/#adr-022--phase-1-explicit-exclusions); Cost 10 on [P2-06](/05-specs/readme/#phase-2-post-v1); [architecture §10.10](/02-architecture/architecture/#1010-product--user-analytics-wont) |
 
@@ -110,9 +110,9 @@ Documentation baselines
 | Phase 1 Figma (shell and screens) | Neopix design | Done — layout authority ([AGENTS.md](/agents/)) |
 | Azure `dev` subscription access for middleware host | OnePoint IT | Middleware scaffold deploy |
 | GitHub (or agreed) mobile/middleware repos | OnePoint | CI on `main` |
-| Confirmation that fixtures are acceptable until SF/Okta/vault ready | Client PO + delivery | E01 demo and early E02 stubs |
+| Confirmation that fixtures are acceptable until SF/Auth0/vault ready | Client PO + delivery | E01 demo and early E02 stubs |
 
-Operational blockers beyond scaffold (sandbox holdings, Okta prod, vault credentials) remain in [status.md](/04-integrations/status/) and do **not** block E01 if fixtures are approved.
+Operational blockers beyond scaffold (sandbox holdings, Auth0 prod, vault credentials) remain in [status.md](/04-integrations/status/) and do **not** block E01 if fixtures are approved.
 
 ---
 

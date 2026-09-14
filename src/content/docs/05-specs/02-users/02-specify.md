@@ -2,15 +2,15 @@
 title: "E02 Users & Identity — Specification"
 ---
 
-> Scope: Invite-only client identity — Okta authentication, Salesforce provisioning actions, admin impersonation, identity sync, My Profile hub.  
-> Source trail: Workshops 4, 3, 8 (external) · [data-model.md §1](/03-data/data-model/) · [ADR-007](/01-constitution/constitution/#adr-007--okta-invite-via-middleware) · [ADR-013](/01-constitution/constitution/#adr-013--roles-and-surfaces) · [ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile) · [Figma — My Profile](https://www.figma.com/design/peO4G33tKiyu7RebDswKJb/OnePoint-App-UI?node-id=512-8983)
-> Spec version: 1.0.0 · Last updated: July 17, 2026  
+> Scope: Invite-only client identity — Auth0 authentication, Salesforce provisioning actions, admin impersonation, identity sync, My Profile hub.  
+> Source trail: Workshops 3, 4, 8, 11, 12 (external) · [data-model.md §1](/03-data/data-model/) · [ADR-007](/01-constitution/constitution/#adr-007--okta-invite-via-middleware) (Superseded) · [ADR-013](/01-constitution/constitution/#adr-013--roles-and-surfaces) · [ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile) · [ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce) · [ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time) · [ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous) · [ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite) · [Figma — My Profile](https://www.figma.com/design/peO4G33tKiyu7RebDswKJb/OnePoint-App-UI?node-id=512-8983)
+> Spec version: 1.2.1 (Unreleased changes pending) · Last updated: August 27, 2026  
 > Discovery package: [01-overview.md](/05-specs/02-users/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
 Stories carry MoSCoW tags; definitions in [specs README](/05-specs/readme/#moscow). Story bodies follow the index order. Each story is independently deliverable; **Depends on** does not expand acceptance. Client acceptance demo: [01-overview.md §8](/05-specs/02-users/01-overview/#8-acceptance-demo).
 
-Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/02-users/05-contracts/salesforce/). Global integrations: [okta.md](/04-integrations/okta/) · [salesforce.md](/04-integrations/salesforce/). ---
+Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-readable API source; this document defines behaviour. Salesforce build pack: [salesforce.md](/05-specs/02-users/05-contracts/salesforce/). Global integrations: [auth0.md](/04-integrations/auth0/) · [salesforce.md](/04-integrations/salesforce/). ---
 
 ## Non-functional requirements
 
@@ -20,7 +20,7 @@ Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-re
 | NFR-02 | Middleware identity APIs availability target **99.5%** monthly (excluding planned maintenance). |
 | NFR-03 | Tokens stored only in platform secure storage (Keychain / Keystore); never in AsyncStorage logs or crash reports. |
 | NFR-04 | Logs and metrics **must not** include access tokens, refresh tokens, passwords, or full SSN; email is truncated. |
-| NFR-05 | Profile API never returns full SSN/TIN; SSN last-4 only when present on Person Account. |
+| NFR-05 | Profile API never returns full SSN or TIN — in any form, truncated or whole. Since [ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface) the field is not held by middleware at all: there is no `ssnLast4` to return, and `POST /profile/proposals` rejects the key on submit. A validator that inspected the digits would mean the value was still being read. |
 | NFR-06 | Impersonation audit retained **2 years** unless compliance sets a longer period. |
 | NFR-07 | Auth failure responses are opaque (no account enumeration) for login, forgot-password, and disabled/removed users. |
 
@@ -40,7 +40,7 @@ Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-re
 | [A-08](#a-08--view-last-mobile-login-in-salesforce) | Advisor | View last mobile login in Salesforce | Must | 1 |
 | [A-09](#a-09--review-client-profile-proposals) | Advisor / staff | Review and apply or reject client profile proposals | Must | 6 |
 | [C-01](#c-01--accept-my-invitation) | Client | Accept invitation / complete sign-up | Must | 10 |
-| [C-02](#c-02--log-in-to-the-app) | Client | Log in (Okta OIDC) | Must | 6 |
+| [C-02](#c-02--log-in-to-the-app) | Client | Log in (Auth0 OIDC) | Must | 6 |
 | [C-03](#c-03--log-out) | Client | Log out | Must | 1 |
 | [C-04](#c-04--reset-my-password) | Client | Forgot-password reset | Must | 1 |
 | [C-05](#c-05--open-my-profile) | Client | Open My Profile hub | Must | 1 |
@@ -65,9 +65,9 @@ Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-re
 | [AD-05](#ad-05--review-impersonation-audit-history) | Admin | Review impersonation audit history | Should | 1 |
 | [SP-01](#sp-01--monitor-failed-user-syncs) | Support | Monitor failed user syncs | Should | 2 |
 | [SP-03](#sp-03--monitor-invite-funnel) | Support / operations | Monitor invite funnel | Should | 3 |
-| [C-10](#c-10--set-push-notification-preference) | Client | Set push notification preference | Won't | 2 |
 | [C-13](#c-13--see-app-version) | Client | See app version | Could | 1 |
 | [SP-02](#sp-02--monitor-in-progress-syncs) | Support | Monitor in-progress syncs | Could | 1 |
+| [C-10](#c-10--set-push-notification-preference) | Client | Set push notification preference | Won't | 2 |
 | [C-14](#c-14--request-deletion-of-my-app-account) | Client | Request deletion of app account | Won't | 8 |
 | [C-15](#c-15--change-my-profile-photo) | Client | Change profile photo | Won't | 4 |
 | [C-16](#c-16--receive-os-push-notifications) | Client | Receive OS push notifications | Won't | 12 |
@@ -85,33 +85,46 @@ Contracts: [OpenAPI](/05-specs/02-users/05-contracts/openapi/) is the machine-re
 MoSCoW: Must  
 As an advisor in Salesforce  
 I want to invite a person to the client portal from their Person Account  
-So that they can create an Okta account and access the app.
+So that they can create an Auth0 account and access the app.
 
 Expected behavior:
 
 - The advisor runs **Invite to client portal** on a Person Account (`IsPersonAccount = true`).
 - The action is available only to a Salesforce User who is the Person Account **Owner**, an Account Team Member on the parent Account with custom permission `Mobile_Invite_Client`, or assigned the `Mobile_Portal_Admin` permission set.
-- Middleware reads the CRM identity tree required for `/me` (Person Account → parent Account → child household Accounts and related Financial Accounts as defined in [data-model.md](/03-data/data-model/) §1.3), provisions an Okta user with `PersonEmail` as username, and sends the invitation email.
+- **The call is synchronous.** `POST /api/v1/invites` completes provisioning and answers `200` with the invite id, the identity subject, and the finished App Link ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)). Salesforce needs the link in order to send anything, and a `202` carries none.
+- **The person arrives in the request** — `sfPersonAccountId`, `actorSfUserId`, `personEmail`, `firstName`, and `preferredName` when one is set. `personEmail` becomes the Auth0 username, so a wrong value produces an account nobody can sign into; `firstName` is the display name and the single avatar initial ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)); `actorSfUserId` is recorded for audit and never checked. Salesforce stays system of record for these values and **S-01** re-reads them on every pass, so drift self-corrects within the sync window.
+- **`Idempotency-Key` is required** on create ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)). A blocking call-out that times out on Callaway's side and is retried must not produce a second identity, and under a synchronous shape a timeout is a realistic outcome rather than a theoretical one.
+- Middleware commits the `ClientInvite` and mints the token, provisions the Auth0 user with `personEmail` as username, then commits the `ClientUser` and an **empty client account wrapper**. The invite row commits before the Auth0 call, so a provider timeout leaves a record to reconcile rather than nothing.
+- **The invite is idempotent against a previewed household** ([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)). An advisor may have previewed the household first, in which case the `ClientUser` and the projected graph already exist. The invite creates only what is missing — identity, invite row, token — and never a second client record. Readiness is stamped by the projection that follows the invite, never inherited from a preview pass.
+- **Middleware does not read the CRM identity tree during the invite.** Creating an identity needs an email address and a first name; the household is projected afterwards by **S-01** ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)). The empty wrapper is not incidental — the projection returns immediately when it is absent, so without it the graph could never be filled later. The invite path therefore no longer depends on our Salesforce read credentials.
+- **Middleware originates every invitation.** The Salesforce action calls `POST /api/v1/invites`; it does not provision an identity or mint a link of its own. The identity must exist before any link can be valid, and the `ClientUser` mapping created here is what makes the client's first `/me` resolve rather than return an opaque `401`.
+- **Salesforce sends the message; middleware never dispatches mail** ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)). Middleware hands over one ready-to-merge URL and the template does nothing but place it — Salesforce must not assemble a link from a host and a token of its own. Neither side does the other's half.
+- The invitation carries the **C-01** entry link `https://{mobile-host}/invite/{token}`. `{token}` is an opaque middleware token, held hashed and exchanged for a freshly minted provider set-password link at click time ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). The plaintext is returned once, in this response, and is not reproducible afterwards.
 - Invitations do not expire. There is no public self-sign-up path.
-- Each spouse or other Person Account is invited independently; each has one Okta user and one `ClientUser` mapping.
-- Middleware `ClientInvite.status` progresses `pending` → `syncing` → `sent`, or to `failed` if provisioning fails.
+- Each spouse or other Person Account is invited independently; each has one Auth0 user and one `ClientUser` mapping.
+- Middleware `ClientInvite.status` moves `pending` → `sent` inside the one call, or to `failed` if provisioning fails. **`syncing` is not produced on this path** — the message only goes out once the invite is `sent`, so nobody ever observes it. It stays in the enum and the Salesforce picklist for existing records ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)).
 - Salesforce invite status is updated (**A-06**).
 
 Error and edge cases:
 
-- Blank or invalid `PersonEmail` — action is blocked with a validation message; no Okta user is created.
+- Blank or invalid `personEmail` — `400 invalid_email`; no Auth0 user is created.
 - Non-person Account — action is unavailable.
-- Open invite already exists (status `pending`, `syncing`, `sent`, or `failed`) — action is unavailable; the advisor uses **Resend invitation** (**A-02**).
+- Open invite already exists (status `pending`, `sent`, or `failed`) — `409 open_invite_exists`. This is **not** a retry signal; it is the instruction to use **Resend invitation** (**A-02**).
 - Client already accepted or mobile status is `active` — action is unavailable; message indicates the client already has access.
-- More than one successful invite create for the same Person Account within five minutes — action is blocked until the five-minute window ends. Failed validation does not consume the limit.
-- Middleware or Okta provisioning fails — `ClientInvite.status` = `failed` with an error message for support (**SP-01**); Salesforce reflects `failed`; the advisor retries after the fault is cleared.
+- More than one successful invite create for the same Person Account within five minutes — `429 rate_limited` until the window ends. Failed validation does not consume the limit.
+- **A refusal means nothing happened.** `400`, `409` and `429` leave no identity, no token and no invite record to reconcile, and nothing is sent ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)).
+- A retry carrying the same `Idempotency-Key` returns the original result — the same invitation, against the same identity — rather than provisioning a second identity. It carries a **freshly minted link**, and the previous token is revoked as it is replaced.
+  - *Amended 2026-09-11.* This read "including the original link". That is not reproducible and deliberately so: [ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time) hashes the token at rest, so after the first response the plaintext exists nowhere in middleware. Satisfying the sentence as written would mean storing invitation plaintext for the length of an idempotency window — possession of the link permits activation, so that is a stored credential, and it is exactly what ADR-052 refused. The requirement behind the sentence is *"a retry must not produce a second identity"* ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)), and that is met: the same invite row is completed again against the same Auth0 user. Re-minting is safe because a retry means Callaway never received the first response, and they send no message until they do — so the token being replaced was never delivered to anyone. Behaviour is unchanged; the sentence now describes it.
+- Middleware or Auth0 provisioning fails — `ClientInvite.status` = `failed` with an error message for support (**SP-01**); Salesforce reflects `failed`; the advisor retries after the fault is cleared.
 
 Salesforce:
 
-- Surface: Person Account action **Invite to client portal** (advisors for their book of business).
-- SF → MW: identity tree for `/me` provisioning: name, `PersonEmail`, and household links.
-- MW → SF: `Mobile_Invite_Status__c`; `Okta_User_Id__c` when the Okta user is created; `Mobile_Status__c` = `invited`.
-- Passwords and tokens are never written to Salesforce.
+- Surface: Person Account quick action, deployed in the Callaway sandbox on 14 Aug as **Invite to Mobile App** (advisors for their book of business). It relabels to **Resend Mobile App Invite** once an invitation exists, which is the **A-02** path and must route accordingly.
+- The action may edit client detail and suitability before sending, save without sending, preview the message, and send without previewing. **Save-without-sending separates minting from dispatch in time**, which is why the link cannot be a credential with an expiry ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
+- SF → MW: `sfPersonAccountId`, `actorSfUserId`, `personEmail`, `firstName`, `preferredName`, and the `Idempotency-Key` header. The identity tree is **not** sent and **not** read at invite time ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)).
+- MW → SF: on the `200` — the invite id, `Okta_User_Id__c`, and the finished App Link for the template to merge; plus `Mobile_Invite_Status__c` and `Mobile_Status__c` = `invited`.
+- Salesforce writes its own fields from that response and sends the invitation from its own template ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)). It merges the URL it was given and never assembles one.
+- No password and no provider credential is written to Salesforce. The invite token names an invitation and contains no provider material — but possession of it permits activation, so it is handled as a secret: the field carrying it is excluded from field history and reports, and the token is never logged ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
 
 ---
 
@@ -126,23 +139,26 @@ Depends on: A-01; invite not accepted.
 
 Expected behavior:
 
-- The advisor runs **Resend invitation** when invite status is `pending`, `syncing`, `sent`, or `failed`.
-- Middleware syncs current `PersonEmail` from Salesforce to Okta, then sends a new invitation email to that address.
-- `Mobile_Invite_Last_Resent__c` is updated on success.
+- The advisor runs **Resend invitation** when invite status is `pending`, `sent`, or `failed`. In the Callaway sandbox this is the same quick action as **A-01**, relabelled **Resend Mobile App Invite** once an invitation exists.
+- **The resend must call `POST /api/v1/invites/{inviteId}/resend`.** The 60-second gap and the three-per-rolling-24-hour cap below are enforced in middleware under an advisory lock; a Salesforce-side send that does not traverse this route bypasses both. The limits are not cosmetic — without them cancel-then-reinvite can mail a client without bound.
+- The call answers `200` with a **new** `appLink` ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)). Salesforce overwrites its link field and sends again from the same template ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)); middleware dispatches nothing.
+- **The previous token is revoked at the moment the new one is issued**, so only the newest message can activate the account ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). A client holding two invitation emails can complete sign-up from the most recent one only.
+- The Auth0 identity, the `ClientUser` and the invite row are **reused, never recreated** — a resend rotates the token and nothing else. Middleware syncs the current `PersonEmail` from Salesforce to Auth0 first, so a corrected address takes effect on the resent message.
 
 Error and edge cases:
 
 - Status `accepted` or `cancelled` — resend is unavailable.
 - After cancel (**A-10**), the advisor must run a new invite (**A-01**).
 - Blank or invalid `PersonEmail` — action is blocked until the email is corrected in Salesforce.
-- Okta send fails — invite status = `failed`; Salesforce reflects `failed`; the advisor retries with **Resend invitation**.
-- A resend attempted within 60 seconds of the prior successful resend, or after three successful resends in the rolling prior 24 hours, is blocked. Failed sends do not consume either limit.
+- Token rotation or the Auth0 email sync fails — no new link is returned, the previous token stays valid, invite status = `failed`, Salesforce reflects `failed`, and the advisor retries. A resend that returns nothing must not revoke what the client already holds.
+- A resend attempted within 60 seconds of the prior successful resend, or after three successful resends in the rolling prior 24 hours, is blocked. Failed sends consume neither limit.
 
 Salesforce:
 
 - Surface: Person Account action **Resend invitation** (enabled only for re-sendable statuses).
-- SF → MW: current `PersonEmail`.
-- MW → SF: `Mobile_Invite_Status__c`; `Mobile_Invite_Last_Resent__c`.
+- SF → MW: `actorSfUserId`; current `PersonEmail`.
+- MW → SF: the new App Link on the `200`, which **overwrites** the field rather than adding to it — a stale link in that field is a link the revocation above has already killed; plus `Mobile_Invite_Status__c`.
+- `Mobile_Invite_Last_Resent__c` is stamped on **confirmed dispatch**. Salesforce sends the message ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)), so Salesforce is the only side that can confirm it; stamping when a send is merely queued reports a resend the client never received.
 
 ---
 
@@ -158,14 +174,14 @@ Depends on: A-04 (mobile status `disabled`).
 Expected behavior:
 
 - The advisor runs **Enable mobile access** on a Person Account with `Mobile_Status__c` = `disabled`.
-- Middleware sets client status to `active` and re-enables the Okta user.
+- Middleware sets client status to `active` and re-enables the Auth0 user.
 - The client authenticates with existing credentials. No new invite and no full CRM re-provision are performed.
 
 Error and edge cases:
 
-- No Okta mapping / never invited — enable is blocked; the advisor must invite (**A-01**).
+- No Auth0 mapping / never invited — enable is blocked; the advisor must invite (**A-01**).
 - Portal access removed (**A-07**) — enable is unavailable; a new invite is required.
-- Okta re-enable fails — middleware and Salesforce remain `disabled`; the advisor sees a failure; login remains denied.
+- Auth0 re-enable fails — middleware and Salesforce remain `disabled`; the advisor sees a failure; login remains denied.
 
 Salesforce:
 
@@ -184,7 +200,7 @@ So that they cannot access the app without removing their portal record.
 Expected behavior:
 
 - The advisor runs **Disable mobile access**.
-- Middleware marks the client `disabled` and disables the Okta user so authentication fails.
+- Middleware marks the client `disabled` and disables the Auth0 user so authentication fails.
 - Middleware revokes all refresh tokens across the client's devices (**C-26**).
 - The Person Account, `Okta_User_Id__c`, and middleware CRM cache are retained.
 
@@ -193,7 +209,7 @@ Error and edge cases:
 - Already `disabled` — action completes as success with no change.
 - No mobile mapping — action is unavailable.
 - Active sessions — token refresh and subsequent authenticated calls fail with the same generic authentication error used for unknown users. Local tokens are cleared on failed refresh (**C-18**).
-- Okta disable fails — the Salesforce action reports failure; `Mobile_Status__c` is not updated to `disabled`.
+- Auth0 disable fails — the Salesforce action reports failure; `Mobile_Status__c` is not updated to `disabled`.
 
 Salesforce:
 
@@ -212,22 +228,26 @@ So that they can regain access without contacting support.
 
 Expected behavior:
 
-- The advisor runs **Reset mobile password** for an enabled client who has an Okta account (`Mobile_Status__c` = `active`).
-- Middleware requests Okta’s password-reset flow for the current `PersonEmail`.
-- On successful reset initiation, middleware revokes all refresh tokens for the client's devices as defined in **C-26**.
+- The advisor runs **Reset mobile password** for an enabled client who has an Auth0 account (`Mobile_Status__c` = `active`).
+- `POST /api/v1/portal/reset-password` answers `200` with a **`resetLink`** ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)). Salesforce initiated the call, so the link rides the response exactly as the invitation link does.
+- The link is the same opaque middleware token as the invitation, minted with purpose `reset` ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). One mechanism serves both: a second one would duplicate the revocation rules, the rate limits and the redemption route, and the two would drift.
+- **Salesforce sends the reset message, from a second template** ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)). This mail was previously carved out as provider-delivered; that carve-out is withdrawn, so no client-facing message originates in middleware and neither side maintains half a send path.
+- Redemption is **C-01**'s route unchanged — the client opens the link, middleware mints a fresh Auth0 set-password ticket at click time, and the token is spent when the password is successfully set.
+- On successful reset initiation, middleware revokes all refresh tokens for the client's devices as defined in **C-26**; a successful password set through the link revokes again.
 
 Error and edge cases:
 
 - Client is `disabled`, removed, or never provisioned — action is blocked with guidance to enable or invite first.
 - Blank `PersonEmail` — action is blocked until the email is set in Salesforce.
-- Okta reset fails — the advisor sees a failure; no success confirmation is shown.
+- Minting fails — no `resetLink` is returned and the advisor sees a failure; Salesforce has nothing to merge and must not send while the field is empty.
 - More than three successful resets for the same Person Account within the rolling prior 24 hours are blocked. Failed attempts do not consume the limit.
 
 Salesforce:
 
 - Surface: Person Account action **Reset mobile password**.
-- SF → MW: `PersonEmail` (delivery address via Okta).
-- No password data is written to Salesforce.
+- SF → MW: `sfPersonAccountId`, `actorSfUserId`.
+- MW → SF: the `resetLink` on the `200`, for the reset template to merge. Salesforce addresses the message to `PersonEmail` and never assembles the URL.
+- No password data is written to Salesforce. The reset link is a secret on the same terms as the invite link — excluded from field history and reports, never logged ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
 
 ---
 
@@ -269,7 +289,7 @@ So that they no longer have app access when the relationship ends.
 Expected behavior:
 
 - The advisor runs **Remove portal access** and confirms the action.
-- Middleware deletes the Okta user and removes the `ClientUser` mapping.
+- Middleware deletes the Auth0 user and removes the `ClientUser` mapping.
 - Middleware revokes all refresh tokens across the client's devices before deleting the identity mapping (**C-26**).
 - Subsequent login attempts fail with the same generic authentication error used for unknown users.
 - The Person Account and its CRM data remain unchanged except for mobile control fields listed below.
@@ -277,7 +297,7 @@ Expected behavior:
 Error and edge cases:
 
 - Already removed — action completes as success with no change.
-- Partial failure (Okta deleted but middleware mapping remains, or the reverse) — login must fail; the inconsistency is visible to support (**SP-01**).
+- Partial failure (Auth0 deleted but middleware mapping remains, or the reverse) — login must fail; the inconsistency is visible to support (**SP-01**).
 - Pending invite never accepted — removal also cancels the invite so the invitation link cannot complete sign-up.
 
 Salesforce:
@@ -326,8 +346,8 @@ Depends on: C-07 or C-08.
 
 Expected behavior:
 
-- Salesforce presents pending `Mobile_Profile_Proposal__c` records with Person Account, field diffs, `submitted_at`, and submitter.
-- **Approve** writes proposed values to the Person Account. Identity-relevant fields (notably `PersonEmail` and name) then sync through **S-01** (SF → MW → Okta). An email change invalidates client sessions (**C-20**).
+- Salesforce presents pending proposals with Person Account, field diffs, `submitted_at`, and submitter. The carrier is `Mobile_Profile_Proposal__c` — **build against it.** [ADR-051](/01-constitution/constitution/#adr-051--profile-edit-review-as-a-salesforce-task-in-a-queue) (Proposed) would replace it with a standard **Task in a Queue**, and lists six things a Task must be able to answer first; supersede semantics and a `superseded` status are the two the primitive does not carry natively. The review behaviour below is identical under either carrier.
+- **Approve** writes proposed values to the Person Account. Identity-relevant fields (notably `PersonEmail` and name) then sync through **S-01** (SF → MW → Auth0). An email change invalidates client sessions (**C-20**).
 - **Reject** leaves the Person Account unchanged, marks the proposal rejected, and clears the client’s pending state on the next Profile refresh.
 - Approver identity and decision timestamp are recorded for audit.
 - On approval or rejection, middleware emits a decision event that creates or updates the client alert `profile_proposal_decided` for **C-25**.
@@ -337,13 +357,13 @@ Error and edge cases:
 - Proposed values fail validation (for example invalid email) — approve is blocked with a validation message.
 - Person Account values changed since the proposal was created — approve is blocked; the reviewer is shown refreshed current CRM values and must act on an updated proposal or dismiss.
 - A newer pending proposal supersedes an older one — the older proposal cannot be approved.
-- Post-approve sync to middleware or Okta fails — Person Account retains approved values; **S-01** / **SP-01** surface the failure until repaired.
+- Post-approve sync to middleware or Auth0 fails — Person Account retains approved values; **S-01** / **SP-01** surface the failure until repaired.
 
 Salesforce:
 
-- Surface: `Mobile_Profile_Proposal__c` queue (LWC) on or linked from Person Account — list, diff, **Approve**, **Reject**.
+- Surface: `Mobile_Profile_Proposal__c` queue (LWC) on or linked from Person Account — list, diff, **Approve**, **Reject**. Under [ADR-051](/01-constitution/constitution/#adr-051--profile-edit-review-as-a-salesforce-task-in-a-queue) this becomes the standard Task list for the queue and the LWC is not built.
 - App → MW → SF: proposal records (pending diffs). Clients do not write Person Account fields directly.
-- On approve: Person Account fields updated in Salesforce; then **SF → MW** (and Okta when email or name changes) via **S-01**.
+- On approve: Person Account fields updated in Salesforce; then **SF → MW** (and Auth0 when email or name changes) via **S-01**.
 - On reject: proposal status only; Person Account unchanged.
 
 ---
@@ -359,8 +379,15 @@ Depends on: A-01.
 
 Expected behavior:
 
-- The invitation email opens the HTTPS App Link / Universal Link `https://{mobile-host}/invite/{token}`. It opens the app when installed; otherwise, an interstitial presents App Store and Play Store buttons and then returns the client to Okta activation.
-- Okta redirect URIs include the app scheme and HTTPS callback, both allowlisted in the Okta app configuration. The email must match the invited `PersonEmail`.
+- The invitation email opens the HTTPS App Link / Universal Link `https://{mobile-host}/invite/{token}`. It opens the app when installed; otherwise, an interstitial presents App Store and Play Store buttons and then returns the client to Auth0 activation.
+- **`{token}` is an opaque, single-use, non-expiring token issued and stored by middleware** ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). It is not the identity provider's set-password URL and bears no relationship to it. Middleware exchanges it for a freshly minted provider link **when the client clicks**, which is what allows the invitation itself never to expire and lets an advisor save today and send next week.
+- The exchange is `POST /api/v1/links/redeem`, which answers with a set-password URL and the seconds it is good for. It is named for links rather than invites because the same route serves password reset (**A-05**, **C-04**) on the same token mechanism.
+- The route is **unauthenticated by necessity** — the client has no session yet — so it carries the protections of any credential-redemption route: constant-time lookup and rate limiting per token and per source.
+- **Opening the link does not spend the token.** Corporate mail scanners fetch URLs before a person sees them, and a token spent by a scanner kills the invitation in transit — the client is told their invitation is invalid before they have touched it.
+- **The token is spent when the password is successfully set**, not at redemption. Redemption is **idempotent within a 15-minute window**, so a client who loses signal, closes the app, or goes back to the mail can resume without asking an advisor for a new invitation.
+- Unknown, spent, cancelled and removed tokens produce **one failure shape**. The route must not reveal whether an invitation exists (NFR-07).
+- The token is also revoked by resend (**A-02**), cancel (**A-10**) and remove access (**A-07**) — whichever comes first. It carries **no expiry**, which is what makes *invitations do not expire* true rather than aspirational.
+- Auth0 redirect URIs include the app scheme and HTTPS callback, both allowlisted in the Auth0 app configuration. The email must match the invited `PersonEmail`.
 - First successful authentication sets invite status to `accepted` and sets `Mobile_Status__c` = `active`.
 - If household data is not yet ready, the app shows the provisioning wait state (**C-19**).
 - Before Home, the client accepts the current Terms of Use and Privacy Policy (**C-24**).
@@ -368,10 +395,10 @@ Expected behavior:
 
 Error and edge cases:
 
-- A malformed, unknown, cancelled, or removed token cannot complete sign-up; show “This invitation is no longer valid.” Invitations do not expire.
+- A malformed, unknown, spent, cancelled, or removed token cannot complete sign-up; show “This invitation is no longer valid.” — the same message and the same response for every one of them (NFR-07). Invitations do not expire, and that clause is enforceable because the token is middleware's own record: cancelling it (**A-10**) or removing access (**A-07**) invalidates it without depending on the identity provider having deleted anything.
 - Email or username mismatch — sign-up cannot complete.
-- Status still `syncing` after authentication — show **C-19**, not Home with empty data.
-- Status `failed` — show contact-advisor guidance; do not present an empty portfolio as success.
+- Household data not yet projected after authentication — show **C-19**, not Home with empty data.
+- Invite status `failed` — show contact-advisor guidance; do not present an empty portfolio as success.
 
 Salesforce:
 
@@ -388,14 +415,14 @@ So that I can access my household data.
 
 Expected behavior:
 
-- The app authenticates with Okta OIDC (authorization code + PKCE).
+- The app authenticates with Auth0 OIDC (authorization code + PKCE).
 - On success, the app receives tokens (refresh token lifetime 1 year) and `/me` scoped to the correct `ClientUser` → parent `ClientAccount` → households.
 - Middleware updates `ClientUser.last_login_at` and writes `Last_Mobile_Login__c` (**A-08**).
 
 Error and edge cases:
 
 - Wrong password, unknown user, `disabled` (**A-04**), or `removed` (**A-07**) — the same generic authentication error is returned (no account enumeration).
-- Okta or network failure — retryable error; no partial session is established.
+- Auth0 or network failure — retryable error; no partial session is established.
 - Authentication succeeds but `/me` is not ready — **C-19**.
 - `PersonEmail` changed in Salesforce — previous email cannot authenticate; the new email can (**C-20**, **S-01**).
 
@@ -434,22 +461,33 @@ Salesforce:
 
 MoSCoW: Must  
 As a client who forgot my password  
-I want to reset it from the login screen via Okta  
+I want to reset it from the login screen  
 So that I can regain access without my advisor.
 
 Expected behavior:
 
-- The login screen provides the Okta-hosted forgot-password flow.
-- Reset communication is sent to the Okta username, which equals `PersonEmail` maintained by **S-01**.
+- The login screen offers **Forgot password?**. The app calls `POST /api/v1/auth/request-reset` with the address the client typed. The route is **unauthenticated by necessity** — being unable to authenticate is the definition of a forgotten password.
+- **Middleware always answers `202`, whoever asked** (NFR-07). It normalises the address, looks up the `ClientUser`, and for an unknown address or a `disabled` / `removed` client does nothing further.
+- For a known active client middleware mints a **reset token** — the same opaque mechanism as the invitation, distinguished by purpose ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)) — and **calls Salesforce to dispatch the message** from the reset template ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)). This is the one inbound route Callaway builds; middleware never sends mail.
+- The Person Account id on that call is the one held on `ClientUser` since **A-01** created the row, so no Salesforce read is needed to find it.
+- **The Salesforce call runs off the response path.** A response that is slower when the account exists is an enumeration oracle exactly as much as a different status code would be.
+- Redemption is **C-01**'s route unchanged — the link opens, middleware mints a fresh Auth0 set-password ticket at click time, and the token is spent when the password is successfully set.
+- On successful password set, **every refresh token is revoked** (**C-26**). This closes a gap that existed while the flow ran entirely at the identity provider: a client-initiated reset never reached middleware, so nothing could revoke their other sessions.
+- **A client who was invited but never activated may use this flow, and the reset link sets their first password.** They already have an Auth0 identity and a `ClientUser` row from **A-01**; sending them back to an advisor for a resend when they can demonstrate control of the mailbox costs a support call and buys nothing.
 
 Error and edge cases:
 
-- Disabled, removed, or unknown email — outcome matches login (no confirmation that an account exists).
+- Disabled, removed, or unknown email — `202` with nothing sent, identical in status, body and timing to the path where a message goes out (NFR-07).
+- Limits: 60 seconds between requests and three per rolling 24 hours per account, plus a **separate per-source bucket**. The per-account limit alone does not stop someone spraying thousands of different addresses.
+- `PersonEmail` changed in Salesforce and **S-01** has not yet run — a client typing the new address is not found and receives the uniform `202` with no mail. Bounded by the five-minute sync pass; the old address still reaches them until then.
+- Two Person Accounts sharing an inbox cannot arise — Auth0 enforces one user per email address on the connection, so the second invite fails at **A-01**. That constraint is what makes this lookup unambiguous.
+- The Salesforce dispatch call fails — the client has already seen `202`; the failure is recorded for support (**SP-01**) and the client can ask again after the 60-second gap.
 - This flow is separate from authenticated password change (**C-09**) and advisor-triggered reset (**A-05**).
 
 Salesforce:
 
-- No Salesforce write. Password material never leaves Okta.
+- MW → SF: an inbound send-reset route carrying the Person Account id and the finished reset link. Salesforce merges the link and sends; it never assembles a URL, and it must not send while the field is empty.
+- No password material is written to Salesforce. The reset link is handled as a secret on the same terms as the invite link — excluded from field history and reports, never logged.
 
 ---
 
@@ -492,16 +530,18 @@ Depends on: C-05.
 
 Expected behavior:
 
-- Hub → **Personal Information** opens a read-only screen with header, avatar initials, name, **Client since**, and **Edit Profile** (entry to **C-07**).
+- Hub → **Personal Information** opens a read-only screen with header, avatar initial, **first name**, **Client since**, and **Edit Profile** (entry to **C-07**).
 - Fields shown when populated; empty values render as an em dash (—). Values are never invented:
 
 | Section | Fields |
 |---|---|
-| Personal Information | Date of birth; SSN last 4 only; occupation; employer; phone; email |
+| Personal Information | Occupation; employer; phone; email |
 | Address | Street; city; state; ZIP |
 | Suitability | Risk tolerance; time horizon; investment objective; liquidity needs; annual income range; net worth range |
 
-- Full SSN/TIN is never displayed or editable.
+- **Surname, date of birth and SSN are not held and not displayed** ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)). The client is addressed by first name, or by preferred name when one is set.
+- Avatar initial is a single letter from the first name. A two-letter initial is not available and is not derived by splitting any other field.
+- Full SSN/TIN is never displayed or editable, and no part of it is held.
 - Footer states that profile data is stored in Salesforce and that changes are reviewed by the advisory team.
 
 Error and edge cases:
@@ -531,7 +571,8 @@ Expected behavior:
 - **Edit Profile** opens the field set defined in **C-06**. Photo controls are omitted (**C-15** Won't).
 - **Submit Changes For Review** creates a proposal. Person Account fields are not updated by this action ([ADR-022](/01-constitution/constitution/#adr-022--phase-1-explicit-exclusions)).
 - **Cancel** discards unsaved edits and returns to read-only **C-06** without creating a proposal.
-- UI states: success (sent for review; pending proposal remains visible until staff acts); error (retry); warning (client-side validation before submit).
+- **Validation before submit is a server call.** The app sends the draft to `PATCH /api/v1/profile`, which normalises it (trim, blanks to null) and returns either the cleaned draft or `400 profile_draft_invalid` carrying `fieldErrors` — `{ field, message }` per offending input, so errors mark the fields rather than the form. It **does not** modify Salesforce and does not create a proposal; the validated draft is then submitted to `POST /api/v1/profile/proposals`. Rules are deliberately permissive because Salesforce is the authority on what the CRM accepts.
+- UI states: success (sent for review; pending proposal remains visible until staff acts); error (retry); warning (validation failures returned by the call above, shown before submit).
 - Footer states that changes are reviewed by the advisory team.
 - Staff approve/reject UI is covered by **A-09**.
 
@@ -561,7 +602,7 @@ Depends on: C-05.
 
 Expected behavior:
 
-- My Profile → Legal → **Terms of Use** opens the Terms URL from middleware configuration in an in-app browser.
+- My Profile → Legal → **Terms of Use** opens the Terms URL returned by `GET /api/v1/legal` in an in-app browser.
 - The URL is not embedded in the app binary.
 
 Error and edge cases:
@@ -585,7 +626,7 @@ Depends on: C-05.
 
 Expected behavior:
 
-- My Profile → Legal → **Privacy Policy** opens the Privacy URL from middleware configuration in an in-app browser.
+- My Profile → Legal → **Privacy Policy** opens the Privacy URL returned by `GET /api/v1/legal` in an in-app browser.
 
 Error and edge cases:
 
@@ -614,7 +655,7 @@ Expected behavior:
 Error and edge cases:
 
 - Refresh expired, revoked, or user `disabled`/`removed` — local tokens are cleared; login is shown with a generic message.
-- Transient network error — retryable wait state; tokens are retained unless Okta returns `invalid_grant`.
+- Transient network error — retryable wait state; tokens are retained unless Auth0 returns `invalid_grant`.
 - Email changed under an active session — session is invalid; **C-20** applies.
 
 Salesforce:
@@ -626,28 +667,29 @@ Salesforce:
 ### C-19 — Wait while account provisioning completes
 
 MoSCoW: Must  
-As an invited client whose CRM sync is still running  
+As an invited client whose CRM projection has not finished  
 I want a clear account setup experience  
 So that I wait instead of seeing an empty or broken Home screen.
 
-Depends on: A-01 invite in `syncing`.
+Depends on: C-01 first authentication; the **S-01** projection still outstanding.
 
 Expected behavior:
 
-- After authentication, if household data is not ready, the app shows a dedicated waiting state with copy and a retry control.
+- **Ready means the first CRM projection has completed** ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)) — parent account filled, household rows created, active household resolved. Readiness is earned, not stamped: a last-synced timestamp written when the client record was created makes `/me` report ready with no household and an empty account name, which is the empty Home this story exists to prevent.
+- The invite creates only the identity, the invite record, the token and an empty client account wrapper (**A-01**) — or, when the household was previewed first ([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)), fills in whatever of those is missing. The wrapper and the projected household may already exist; the identity and the mail never do. The graph is projected afterwards by **S-01**, which reads the change log from its last position, so a newly invited client appears as a change like any other ([ADR-057](/01-constitution/constitution/#adr-057--salesforce-sync-by-change-log)). A projection is also enqueued immediately after the invite response, off the request path — the periodic pass is the safety net, not the primary mechanism.
+- After authentication, if the projection has not completed, the app shows a dedicated waiting state with copy and a retry control.
 - The app polls `/me` every three seconds for up to 120 seconds. When it reports ready, the app navigates to Home.
-- Salesforce shows `syncing` on `Mobile_Invite_Status__c` until middleware completes (**A-06**).
 
 Error and edge cases:
 
-- Timeout or invite `failed` — show a contact-advisor fail state; no empty portfolio is presented as success.
-- Retry starts a new 120-second polling window; while still syncing, remain on the wait state.
-- Sync complete but `/me` errors — recoverable error state, not silent navigation to Home.
+- Timeout, or a projection that failed — show a contact-advisor fail state; no empty portfolio is presented as success.
+- Retry starts a new 120-second polling window; while the projection is outstanding, remain on the wait state.
+- Projection complete but `/me` errors — recoverable error state, not silent navigation to Home.
+- **The advisor cannot see that a projection is outstanding.** Salesforce shows `accepted` / `active` from the moment the client authenticates, so this state is invisible in the CRM. Failures reach support through **SP-01**'s sync-job record; advisor-side visibility would be a second write-back field and a separate decision ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)).
 
 Salesforce:
 
-- Status is driven by the invite/sync job started from **SF → MW** at invite time.
-- The wait UI does not write Salesforce. Failures set `Mobile_Invite_Status__c` = `failed` (**MW → SF**) and appear in **SP-01**.
+- The wait UI does not write Salesforce, and no Salesforce field reflects the projection. A projection failure is a sync-job failure for **SP-01**; it does not move `Mobile_Invite_Status__c`, which is `accepted` by this point.
 
 ---
 
@@ -662,7 +704,7 @@ Depends on: C-01 or C-02.
 
 Expected behavior:
 
-- After successful authentication and before Home, the app retrieves configured Terms and Privacy version ids and presents both documents with required acceptance controls.
+- After successful authentication and before Home, the app calls `GET /api/v1/legal` for the current Terms and Privacy URLs and version ids, and presents both documents with required acceptance controls. `/me` signals whether acceptance is still outstanding.
 - `POST /api/v1/legal/accept` stores the accepted Terms version id, Privacy version id, and timestamp on `ClientUser`.
 - Home remains blocked until both current versions are accepted. The client is prompted again only when either configured version id changes.
 
@@ -715,7 +757,9 @@ Expected behavior:
 
 - A client authenticates and retains valid sessions on multiple devices.
 - **C-03** logout revokes only the refresh token for the current device.
-- Middleware revokes all refresh tokens for the Person Account's Okta user on **A-04** disable, **A-07** removal, successful **A-05** advisor password reset, successful **C-09** password change, and `PersonEmail` change through **S-01/C-20**.
+- Middleware revokes all refresh tokens for the Person Account's Auth0 user on **A-04** disable, **A-07** removal, successful **A-05** advisor password reset, successful **C-09** password change, and `PersonEmail` change through **S-01/C-20**.
+- **Successful redemption of a reset link revokes every refresh token** — whether the reset was advisor-triggered (**A-05**) or client-triggered (**C-04**), and **at the moment the link is redeemed** rather than when it was issued. Until reset ran through middleware there was nothing to revoke on: a client who reset their own password kept every other session alive.
+  - *Amended 2026-09-11.* This read "at the moment the new password is set". Middleware never observes that moment: the password is set on the identity provider's own hosted page ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)), and the provider does not call back to say it happened. Redemption is the last moment middleware is in the exchange, so the requirement as written was not implementable — not merely unimplemented. Redeeming is also strictly **earlier** than setting, so the amended rule revokes sooner and fails safe: the observable cost is that a client who taps a reset link and abandons it is already signed out of their other devices and signs in again with the old password. The alternative — waiting for a signal that never arrives — is every other session staying alive indefinitely after a password reset, which is the gap this bullet was written to close. Behaviour is unchanged; the sentence now describes it.
 
 Error and edge cases:
 
@@ -724,7 +768,7 @@ Error and edge cases:
 
 Salesforce:
 
-- No session tokens or device identifiers are written to Salesforce. Salesforce-triggered actions invoke middleware, which performs the Okta revocation.
+- No session tokens or device identifiers are written to Salesforce. Salesforce-triggered actions invoke middleware, which performs the Auth0 revocation.
 
 ---
 
@@ -737,7 +781,7 @@ So that I can perform support actions outside the client role.
 
 Expected behavior:
 
-- Admin users exist in Okta and are provisioned by operations (not self-service, not via **A-01**).
+- Admin users exist in Auth0 and are provisioned by operations (not self-service, not via **A-01**).
 - Admin authentication uses a role distinct from client.
 - Advisors have no mobile app login (Workshop 3).
 
@@ -808,27 +852,36 @@ Salesforce:
 
 MoSCoW: Must  
 As a platform  
-I want Person Account identity fields to sync to middleware and Okta  
+I want Person Account identity fields to sync to middleware and Auth0  
 So that login email and display data remain accurate.
 
 Expected behavior:
 
-- Name, `PersonEmail`, mobile status, and profile fields used by the app sync **SF → MW** on a schedule and on CRM events.
-- Multiple Person Accounts under one parent Account each have their own Okta user and `ClientUser`. `/me` is scoped only to the authenticated Person Account’s tree; clients cannot view another person's login or switch into a spouse's identity (**C-22** remains Won't).
-- When `PersonEmail` or login display name changes, middleware updates Okta (**SF → MW → Okta**) and invalidates active client sessions (**C-20**).
+> **Deployed as of 2026-09-01**, with one caveat. SF → MW is the change-log delta described below;
+> the poll runs on the identity worker's five-minute cycle rather than the agreed ~1 minute, and has
+> not yet been exercised against a live Salesforce endpoint. MW → SF is a **push**, not a pull — see
+> [ADR-057](/01-constitution/constitution/#adr-057--salesforce-sync-by-change-log), amended
+> 2026-09-01. Status: [status.md](/04-integrations/status/).
+
+- Name, `PersonEmail`, mobile status, and profile fields used by the app sync **SF → MW** from a **change log**: Salesforce records which User and Client Account records changed, and middleware queries only the delta since its last successful sync ([ADR-057](/01-constitution/constitution/#adr-057--salesforce-sync-by-change-log)). Not a full re-read of a batch.
+- **MW → SF** is a push, not a pull: middleware writes each change to Callaway's Apex REST resources as it happens, carrying only the fields that changed. Five paths cover the list below — invite result, mobile status, last mobile login, legal acceptance, and the client's profile proposal. The profile-proposal *decision* comes back the same way, as a direct call from Salesforce, because a client is watching a `pending_review` state while it is worked (**A-09**, **C-25**).
+- Multiple Person Accounts under one parent Account each have their own Auth0 user and `ClientUser`. `/me` is scoped only to the authenticated Person Account’s tree; clients cannot view another person's login or switch into a spouse's identity (**C-22** remains Won't).
+- When `PersonEmail` or login display name changes, middleware updates Auth0 (**SF → MW → Auth0**) and invalidates active client sessions (**C-20**).
 - **MW → SF** write-back includes `Mobile_Invite_Status__c`, `Mobile_Status__c`, `Last_Mobile_Login__c`, `Okta_User_Id__c`, `Mobile_Invite_Last_Resent__c`, `Mobile_Invited_By__c`, `Mobile_Invite_Last_Resent_By__c`, and the legal acceptance fields in **C-24**.
-- Profile proposals are applied in Salesforce first (**A-09**); this sync then propagates values to middleware and Okta.
+- Profile proposals are applied in Salesforce first (**A-09**); this sync then propagates values to middleware and Auth0.
 
 Error and edge cases:
 
-- Sync job fails — automatic retry; failure visible in **SP-01**. Okta email is not left partially updated without a recoverable failure record.
+- Sync job fails — automatic retry; failure visible in **SP-01**. Auth0 email is not left partially updated without a recoverable failure record.
+- Consumer offline for a period — it resumes from its last recorded position in the log rather than losing the window. A log entry is not deleted because one consumer read it.
+- Log position lost or corrupted — fall back to a full read, which stays available for exactly this case; never silently skip forward to the head.
 - Concurrent CRM edits — last successful Salesforce commit wins for Person Account fields; client changes still require **A-09**.
 - Person Account deleted or merged — middleware fails closed for login when the Person Account mapping is broken; support remediates the mapping.
 
 Salesforce:
 
 - SF → MW: Person Account identity and profile fields (**C-06**) and household graph for `/me`.
-- SF → MW → Okta: `PersonEmail` and name when login identity changes; email changes revoke all refresh tokens (**C-26**).
+- SF → MW → Auth0: `PersonEmail` and name when login identity changes; email changes revoke all refresh tokens (**C-26**).
 - MW → SF: `Mobile_Invite_Status__c`, `Mobile_Status__c`, `Last_Mobile_Login__c`, `Okta_User_Id__c`, `Mobile_Invite_Last_Resent__c`, `Mobile_Invited_By__c`, `Mobile_Invite_Last_Resent_By__c`, and C-24 legal acceptance timestamps and version strings.
 - Never written to Salesforce: passwords, refresh tokens, device biometrics.
 
@@ -845,15 +898,15 @@ Depends on: A-01; invite not accepted.
 
 Expected behavior:
 
-- The advisor runs **Cancel invitation** when invite status is `pending`, `syncing`, `sent`, or `failed`.
-- Middleware sets `ClientInvite.status` = `cancelled`. The invitation link and incomplete Okta activation cannot complete sign-up.
-- Middleware deletes the incomplete Okta user created for the invite.
+- The advisor runs **Cancel invitation** when invite status is `pending`, `sent`, or `failed`.
+- Middleware sets `ClientInvite.status` = `cancelled` and **revokes the token** — revocation lives in middleware, which is what makes **C-01**'s “a cancelled token cannot complete sign-up” enforceable without depending on Auth0 having deleted anything ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
+- Middleware deletes the incomplete Auth0 user created for the invite.
 - Salesforce invite status shows `cancelled` (**A-06**).
 
 Error and edge cases:
 
 - Status `accepted` — cancel is unavailable; use **A-04** or **A-07**.
-- Middleware cancel succeeds but Okta deletion fails — the invitation link still cannot complete sign-up; support is alerted (**SP-01**).
+- Middleware cancel succeeds but Auth0 deletion fails — the invitation link still cannot complete sign-up; support is alerted (**SP-01**).
 - Access required again after cancel — the advisor runs a new invite (**A-01**).
 
 Salesforce:
@@ -874,7 +927,7 @@ Depends on: C-07 proposal pipeline.
 
 Expected behavior:
 
-- Action Required item `missing_required_field` ([10-alerts AR-06](/05-specs/10-alerts/02-specify/#ar-06--complete-missing-profile-information)) deep-links to a form limited to the missing fields: phone (`PersonMobilePhone` or `Phone` — the phone requirement is satisfied when either field has a value), mailing street, city, state, postal code, and birthdate. Email is required for the invite and is not evaluated as missing after invitation.
+- Action Required item `missing_required_field` ([10-alerts AR-06](/05-specs/10-alerts/02-specify/#ar-06--complete-missing-profile-information)) deep-links to a form limited to the missing fields: phone (`PersonMobilePhone` or `Phone` — the phone requirement is satisfied when either field has a value), mailing street, city, state, and postal code. Email is required for the invite and is not evaluated as missing after invitation. **Birthdate is no longer evaluated** — it is not held ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)), so a field the client cannot see cannot be reported as missing.
 - My Profile hub shows an attention cue on **Personal Information** while required fields are missing.
 - Submit creates a staff-review proposal identical to **C-07**.
 - The alert and hub cue clear only after **A-09** approval and **S-01** sync populate every required field in middleware.
@@ -904,8 +957,8 @@ Depends on: C-05.
 
 Expected behavior:
 
-- My Profile → Security → **Change Password** opens the Okta change-password challenge.
-- On success, subsequent logins use the new password. If Okta invalidates existing sessions, the client completes **C-02** again.
+- My Profile → Security → **Change Password** opens the Auth0 change-password challenge.
+- On success, subsequent logins use the new password. If Auth0 invalidates existing sessions, the client completes **C-02** again.
 - On success, middleware revokes all refresh tokens across the client's devices, including this device; the client signs in again (**C-26**).
 
 Error and edge cases:
@@ -930,21 +983,21 @@ Depends on: S-01 session invalidation on email change.
 
 Expected behavior:
 
-- When `PersonEmail` changes on the Person Account, **S-01** updates the Okta username and invalidates active client sessions.
+- When `PersonEmail` changes on the Person Account, **S-01** updates the Auth0 username and invalidates active client sessions.
 - The email-change session invalidation revokes all refresh tokens across the client's devices (**C-26**).
 - The app clears the local session and presents login with messaging that credentials were updated and to contact the advisor if needed (no account enumeration).
 - Authentication succeeds only with the new `PersonEmail`.
 
 Error and edge cases:
 
-- Salesforce email changed but Okta update failed — **SP-01** records the failure; support repairs Okta to match Salesforce before login works.
+- Salesforce email changed but Auth0 update failed — **SP-01** records the failure; support repairs Auth0 to match Salesforce before login works.
 - Client attempts the previous email — generic authentication failure until the new email is used.
 - This path is not a voluntary logout (**C-03**).
 
 Salesforce:
 
 - Trigger: `PersonEmail` (and name when login display identity changes) on Person Account.
-- SF → MW → Okta: username/email update and session invalidation.
+- SF → MW → Auth0: username/email update and session invalidation.
 - No app write to Salesforce.
 
 ---
@@ -1042,33 +1095,6 @@ Salesforce:
 
 ---
 
-### C-10 — Set push notification preference
-
-MoSCoW: Won't
-As a client  
-I want to turn the push preference on or off  
-So that the platform records whether I opt into OS push notifications.
-
-Depends on: C-05.
-
-Expected behavior:
-
-- My Profile → Notifications → **Push Notifications** toggle persists on `ClientUser` in middleware.
-- Default value is off.
-- Enabling the toggle requests OS notification permission. If the OS denies permission, the preference remains off and the UI explains that notifications are not enabled.
-- This story does not send OS pushes (**C-16**). In-app notifications are unchanged ([10-alerts/02-specify.md](/05-specs/10-alerts/02-specify/)).
-
-Error and edge cases:
-
-- Persist API fails — the toggle reverts; an error is shown.
-- OS permission later revoked — preference is treated as off for delivery when **C-16** is in scope; the UI reflects the effective state.
-
-Salesforce:
-
-- App ↔ middleware only. No Salesforce sync for this preference.
-
----
-
 ### C-13 — See app version
 
 MoSCoW: Could  
@@ -1112,7 +1138,13 @@ Error and edge cases:
 
 Salesforce:
 
-- Deep-link by Person Account Id. In-progress state is also visible as `syncing` on `Mobile_Invite_Status__c` (**A-06**).
+- Deep-link by Person Account Id. Nothing in Salesforce reflects an outstanding projection — the Person Account reads `accepted` / `active` while the client waits ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)), so this view is the only place the in-progress state is visible.
+
+---
+
+### C-10 — Set push notification preference
+
+MoSCoW: Won't
 
 ---
 

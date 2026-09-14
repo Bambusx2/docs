@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: OnePoint Alerts API
-  version: 1.0.0
+  version: 1.0.2
   description: |
     Action Required alerts and notification badge for the authenticated client.
     Alerts are middleware-computed from synced upstream data.
+
+    Nothing here is stored (ADR-036 — virtual compute at read time). Every field below
+    is derived on each read from state the domain packs already hold; the only state
+    written by this pack is the dismiss stamp described on the dismiss operation.
+    That is what makes `id` and `relatedEntityId` the two fields this contract has to
+    be precise about, and both were amended on 2026-09-12 — see CHANGELOG 1.0.2.
 servers:
   - url: https://{host}
     variables:
@@ -18,6 +24,17 @@ paths:
       description: |
         AR-02. Returns open alerts for the authenticated client household.
         Same item set as Home actionRequired and bell badge count.
+
+        Recomputed on every call. There is no cache to invalidate, which is how AR-08
+        (resolve) and AR-09 (refresh after sync) are satisfied without a mechanism of
+        their own: an alert is absent because the condition behind it stopped being
+        true, and login, pull-to-refresh and a post-`SFSyncBatch` read are all just
+        another call to this operation.
+
+        No feature flag gates the operation, and it never answers 403. Flags gate
+        *emission* per alert type (computation.md §1), so a client whose domains are
+        all switched off receives `200` with an empty list and a zero count — which is
+        AR-01's "no open alerts — badge hidden; not an error".
       security:
         - bearerAuth: []
       responses:
@@ -32,16 +49,38 @@ paths:
   /api/v1/alerts/{alertId}/dismiss:
     post:
       tags: [Alerts]
-      summary: Dismiss informational alert
+      summary: Dismiss a dismissible alert
       description: |
-        AR-10. Dismisses dismissible alerts (e.g. planning_update).
-        Must-type alerts resolve only when upstream condition clears.
+        Dismisses an alert whose type resolves on client acknowledgement rather than on
+        an upstream condition clearing. Idempotent: a second dismiss of the same id
+        answers `404`, because the first one made the alert stop being derived.
+
+        **Dismissible types.** `profile_proposal_decided` (AR-07) and `planning_update`
+        (AR-10, Should). Every other type answers `409` — a broken connection and an
+        empty required field are conditions in upstream data, and dismissing one would
+        need a stored suppression that the next sync could not clear, which is the
+        persisted-alert model ADR-036 rules out.
+
+        **Where the dismiss state lives.** For `profile_proposal_decided` it is
+        `ProfileProposal.DecisionSeenAt`, the column C-25 already stamps when the client
+        opens the decision detail. Dismiss and view therefore write the same fact, which
+        is why AR-07 can name them as one resolution path, and why honouring this route
+        needs no alert table.
+
+        **Amended 2026-09-12.** Until 1.0.1 this operation was described as AR-10's and
+        said "Must-type alerts resolve only when upstream condition clears", which
+        contradicted AR-07 in `02-specify.md` — a Must type whose own story names
+        dismissal. `02-specify.md` wins on behaviour (AGENTS.md precedence) and the rule
+        is now stated per type rather than per MoSCoW tag. See CHANGELOG 1.0.2.
       security:
         - bearerAuth: []
       parameters:
         - name: alertId
           in: path
           required: true
+          description: |
+            The `Alert.id` the client read from this API. Deterministic — see the `id`
+            property on the Alert schema.
           schema:
             type: string
             format: uuid
@@ -53,7 +92,14 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Alert type is not dismissible.
+          description: |
+            Alert type is not dismissible; it resolves when the underlying condition
+            clears. Carries the standard `{ code, message }` envelope with code
+            `alert_not_dismissible`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -64,12 +110,50 @@ components:
     Unauthorized:
       description: Missing or invalid token.
     NotFound:
-      description: Unknown alert for this client.
+      description: |
+        Unknown alert for this client.
+
+        **Defined 2026-09-12.** With no stored alert rows there is no row to miss, so
+        "unknown" needs a meaning: **the id does not recompute from this client's
+        current state.** Middleware re-derives the client's open set and looks for the
+        id in it. Three cases collapse into that one rule, and all three are `404`:
+
+        - an id belonging to another client — `clientUserId` is part of the id's
+          derivation, so one client's id never recomputes for another, and household
+          scoping is a property of the id rather than a check bolted on after it;
+        - an id for a condition that has since cleared — the client fixed the thing, so
+          "no such alert" is the honest answer to dismissing it;
+        - an id for a type this delivery does not emit, or a fabricated id.
+
+        The three are deliberately indistinguishable on the wire, which is also what
+        keeps the route from confirming whether another household has a broken
+        connection (NFR-04).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
+    Error:
+      type: object
+      required: [code, message]
+      description: The transport error envelope used across the OnePoint API.
+      properties:
+        code:
+          type: string
+        message:
+          type: string
     AlertType:
       type: string
+      description: |
+        document_signature_pending is V2 with AR-04 and is not emitted in V1 —
+        listing it would make clients handle a case that cannot occur.
+
+        planning_update is declared and **not emitted this delivery**. AR-10 is Should
+        and its trigger is "plan `asOf` changed since last ack"; the eMoney `Plan`
+        middleware reads carries no `asOf`, so there is nothing to compare and the
+        trigger needs a new source from discovery. Clients should tolerate its absence
+        rather than treat it as built.
       enum:
-        - document_signature_pending
         - linked_account_broken
         - missing_required_field
         - profile_proposal_decided
@@ -77,6 +161,11 @@ components:
     AlertSeverity:
       type: string
       enum: [info, warning, critical]
+      description: |
+        Emitted severities this delivery, which computation.md §4 sorts on:
+        `linked_account_broken` is `warning`, `missing_required_field` and
+        `profile_proposal_decided` are `info`. `critical` is reserved and unused —
+        no V1 type is a condition a client must act on within a day.
     Alert:
       type: object
       required:
@@ -86,31 +175,114 @@ components:
         - title
         - actionDeepLink
         - createdAt
+      description: |
+        No `status` field, deliberately. This API returns open alerts only and a derived
+        alert has no other state to be in — a condition that has cleared is simply not
+        emitted. data-model §8.1's `status`, `resolved_at` and `expires_at` columns
+        belong to the persisted model ADR-036 defers, and are not wire fields.
       properties:
         id:
           type: string
           format: uuid
+          description: |
+            **Deterministic, and required to be.** Derived from
+            `(clientUserId, alertType, relatedEntityId)` — computation.md §3 — as a
+            UUIDv5 (RFC 4122 §4.3) over a namespace fixed for this pack. The same alert
+            therefore carries the same id on every read, for the life of the condition,
+            across restarts and across environments.
+
+            **Specified 2026-09-12.** §3 already asked for a stable id; the schema said
+            only `format: uuid`, which a fresh GUID per read satisfies completely. Two
+            things break if it is not deterministic, and neither shows up in a schema
+            check: the dismiss route takes an id the client read a moment earlier and
+            would answer 404 for an alert they are looking at, and the mobile list keys
+            every row by `id`, so a list whose keys all change on each poll re-mounts
+            every row and loses the client's place.
+
+            Clients may treat the id as opaque. It is reproducible outside middleware —
+            the derivation is standard on purpose — but it is not a resource path and
+            carries no authorisation: an id derived for one client does not recompute for
+            another.
         alertType:
           $ref: '#/components/schemas/AlertType'
         severity:
           $ref: '#/components/schemas/AlertSeverity'
         title:
           type: string
+          maxLength: 255
+          description: |
+            Client-safe, and never a Salesforce or configuration field name (AR-02).
+            Copy is provisional until the "alert copy freeze + client acceptance" open
+            item on 01-overview.md §9 closes; middleware emits wording taken from the
+            stories themselves in the meantime.
         message:
           type: string
+          maxLength: 512
+          description: Client-safe. Omitted when the type has nothing to add to the title.
         actionLabel:
           type: string
+          maxLength: 64
+          description: |
+            Per type, from 02-specify.md: **Relink** (AR-05), **Update** (AR-06),
+            **View** (AR-07).
         actionDeepLink:
           type: string
+          maxLength: 2048
+          description: |
+            In-app route the client navigates to on row tap (AR-03), carrying the related
+            entity so the destination opens it in context.
+
+            **Route syntax is middleware-chosen and owed a confirmation from the mobile
+            team.** AR-03 names destinations in prose and neither 02-specify.md nor
+            computation.md gives a syntax, while this field is required — so middleware
+            emits an `onepoint://` route mirroring the nav domains AGENTS.md fixes:
+
+            | `alertType` | Route |
+            |---|---|
+            | `linked_account_broken` | `onepoint://planning/linked-accounts?accountId={relatedEntityId}` |
+            | `missing_required_field` | `onepoint://profile/missing-fields?field={relatedEntityId}` |
+            | `profile_proposal_decided` | `onepoint://profile/proposals/{relatedEntityId}` |
+
+            Agreeing a different syntax is a change to this table and to one constant in
+            middleware. Until then a client may prefer to route on `alertType` plus
+            `relatedEntityId` and ignore this field, which AR-03's own table supports.
         relatedEntityType:
           type: string
           enum: [document, linked_account, profile, planning]
+          description: |
+            Emitted this delivery: `linked_account` (AR-05) and `profile` (AR-06, AR-07).
+            `document` belongs to the V2 signature type; `planning` to AR-10.
         relatedEntityId:
           type: string
-          format: uuid
+          maxLength: 255
+          description: |
+            The key of the entity the alert is about, opaque to the client except as the
+            value to pass back to the destination screen.
+
+            **Format relaxed 2026-09-12 — it was `format: uuid`, and two of the three
+            emitted types cannot satisfy that.** A strict client would have rejected
+            valid rows.
+
+            | `alertType` | What the id is |
+            |---|---|
+            | `linked_account_broken` | The eMoney external id of the linked account, a string. **Not** the `id` on E08's `LinkedAccount` — that is a per-sync surrogate, minted fresh on every projection pass, so an alert keyed on it would change id every night. The eMoney id is the stable identity. |
+            | `missing_required_field` | The logical required-field name, e.g. `phone`, `address.postalCode`. From `Profile:RequiredFields` configuration, and never shown to a client as copy. |
+            | `profile_proposal_decided` | The proposal id — middleware's own `ProfileProposal.Id`, and the same id `GET /api/v1/profile/proposals` returns. A UUID, as it happens. |
+
+            E08's `LinkedAccount` does not expose the eMoney external id on the wire
+            today, so a client cannot yet match this value against a row in
+            `GET /api/v1/planning/linked-accounts`. Raised with E08 as a separate item;
+            it does not block AR-05, whose destination is the linked-accounts screen.
         createdAt:
           type: string
           format: date-time
+          description: |
+            When the condition behind the alert was observed, taken from the data rather
+            than from middleware's clock: the linked account's `asOf`/`lastSyncAt`, the
+            reviewer's decision timestamp (A-09), the profile sync stamp. It is a sort
+            key (computation.md §4), and the clock would make every alert equally new on
+            every read. Falls back to the read's own `computedAt` only where the source
+            carries no stamp at all.
     AlertListResponse:
       type: object
       required: [alerts, notificationSummary]
@@ -124,16 +296,28 @@ components:
     NotificationSummary:
       type: object
       required: [totalOpenCount, computedAt]
+      description: |
+        data-model §8.2. Also served on `GET /api/v1/me` (§12.1) and `GET /api/v1/home`
+        (§12.2), from the same derivation as `alerts` above, so the badge and the list
+        cannot disagree (NFR-02).
+
+        `pending_signature_count` from data-model §8.2 is **not** a field here and never
+        was. AR-04 is Won't, `document_signature_pending` is not emitted, and a count of
+        signatures pending could only be a permanent zero asserting that the feature
+        exists and is empty. Noted so the §8.2 column is read as documentation debt
+        against the entity table rather than as a missing field here.
       properties:
         totalOpenCount:
           type: integer
           minimum: 0
-        pendingSignatureCount:
-          type: integer
-          minimum: 0
+          description: |
+            NFR-02 — the number of alerts in the returned set. Zero is a real answer and
+            the one AR-01 hides the badge on; it is never omitted.
         brokenLinkedAccountCount:
           type: integer
           minimum: 0
+          description: The `linked_account_broken` subset of the same set.
         computedAt:
           type: string
           format: date-time
+          description: When this read derived the set. Middleware's clock, unlike `createdAt`.

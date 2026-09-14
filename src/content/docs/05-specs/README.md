@@ -206,9 +206,9 @@ Normative contracts: [04-integrations/](/04-integrations/readme/). Living blocke
 
 | Pack | Integration must be ready |
 |:---:|---|
-| E02 | Okta dev tenant; SF Person Account mapping — [okta.md](/04-integrations/okta/), [salesforce.md](/04-integrations/salesforce/) |
+| E02 | Auth0 dev tenant; SF Person Account mapping — [auth0.md](/04-integrations/auth0/), [salesforce.md](/04-integrations/salesforce/) |
 | E03 | SF preference objects + LWC (Callaway) — [salesforce.md](/04-integrations/salesforce/) |
-| E05 | Salesforce Account Team; Calendly deep-link — [calendly.md](/04-integrations/calendly/) |
+| E05 | Salesforce Account Team. Scheduling deep-link is **V2** — [calendly.md](/04-integrations/calendly/) |
 | E06 | RSS/website feed URL (fixtures OK initially) — [insights-feed.md](/04-integrations/insights-feed/) |
 | E07 | SF account list + holdings/performance in SF (unavailable if missing) — [orion.md](/04-integrations/orion/) |
 | E08 | eMoney→SF planning fields; WebView link (Tier B API out of Neopix V1 SOW) — [emoney.md](/04-integrations/emoney/) |
@@ -226,6 +226,7 @@ Normative contracts: [04-integrations/](/04-integrations/readme/). Living blocke
 | E06 | Latest Insights |
 | E07 | Portfolio allocation teaser |
 | E08 | Net worth + planning allocation (when `planning_enabled`) |
+| E09 | Documents shortcut (when `documents_enabled`) |
 | E10 | Action Required + bell badge |
 
 ---
@@ -258,7 +259,7 @@ Orientation index for eng and agents. Specify stories remain behaviour SoT.
 | Pack | Primary ADRs | Global integrations | Domain contracts |
 |:---:|---|---|---|
 | E01 | 001, 008, 021 | [azure-hosting](/04-integrations/azure-hosting/) | — |
-| E02 | 007, 013, 026, 046 | [okta](/04-integrations/okta/), [salesforce](/04-integrations/salesforce/) | [openapi](/05-specs/02-users/05-contracts/openapi/), [salesforce](/05-specs/02-users/05-contracts/salesforce/) |
+| E02 | 013, 026, 046, 048, 052, 053, 054, 055 (007 Superseded) | [auth0](/04-integrations/auth0/), [salesforce](/04-integrations/salesforce/) | [openapi](/05-specs/02-users/05-contracts/openapi/), [salesforce](/05-specs/02-users/05-contracts/salesforce/) |
 | E03 | 005, 006, 014, 018, 028, 047 | [salesforce](/04-integrations/salesforce/) | [openapi](/05-specs/03-configuration/05-contracts/openapi/), [salesforce](/05-specs/03-configuration/05-contracts/salesforce/), [resolution](/05-specs/03-configuration/05-contracts/resolution/) |
 | E04 | 015, 029, 045 | — (composite) | DTO: [data-model §12.2](/03-data/data-model/); OpenAPI deferred |
 | E05 | 034 | [calendly](/04-integrations/calendly/), [salesforce](/04-integrations/salesforce/) | [openapi](/05-specs/05-my-team/05-contracts/openapi/), [salesforce](/05-specs/05-my-team/05-contracts/salesforce/), [scheduling](/05-specs/05-my-team/05-contracts/scheduling/) |
@@ -292,7 +293,7 @@ No discovery packages yet. See [constitution ADR-022](/01-constitution/constitut
 |:---:|---|---:|---|
 | P2-01 | Client Profile & Suitability | — | Digital Client Profile; SF review queue |
 | P2-02 | DocuSign in-app signing | 16 | [DOC-08](/05-specs/09-documents/02-specify/) Won't |
-| P2-03 | Messaging, scheduling & push | 32 | Chat [MT-04](/05-specs/05-my-team/02-specify/) 20 + OS push platform [C-16](/05-specs/02-users/02-specify/) 12; domain push wiring (IC-04 / DOC-10 / AR-14) is incremental on C-16 — not added here; full Calendly beyond V1 deep-link |
+| P2-03 | Messaging, scheduling & push | 32 | Chat [MT-04](/05-specs/05-my-team/02-specify/) 20 + OS push platform [C-16](/05-specs/02-users/02-specify/) 12; domain push wiring (IC-04 / DOC-10 / AR-14) is incremental on C-16 — not added here; scheduling in full, since the V1 deep-link moved to V2 with **MT-03** |
 | P2-04 | Client journey & money movement | 20 | Timeline; ACAT/wire alerts ([AR-13](/05-specs/10-alerts/02-specify/) 8 + journey remainder) |
 | P2-05 | Refer-a-friend | 3 | [C-17](/05-specs/02-users/02-specify/) / [MT-05](/05-specs/05-my-team/02-specify/) |
 | P2-06 | Client / product analytics | 10 | SDKs, event taxonomy, privacy — specialist instrumentation; not ops §9.7. See [architecture §10.10](/02-architecture/architecture/#1010-product--user-analytics-wont) |

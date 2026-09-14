@@ -2,6 +2,107 @@
 title: "E05 Your Team — Package Changelog"
 ---
 
+## Unreleased
+
+No version number and no date: the root bundle has not been re-released.
+
+**2026-09-11 — `dataAsOf` is nullable, which is what middleware has always served.**
+
+`05-contracts/openapi.yaml` only; no story text changed.
+
+`TeamListResponse.dataAsOf` was `required` with no `nullable`, while `TeamListResponse.DataAsOf` is
+`DateTimeOffset?` and serialises `null` for a household the team pass has never projected. The
+contract and the code disagreed, and the code was right: `null` is how "no pass has succeeded yet"
+is said. Omitting the key would break `required`, and inventing a timestamp would claim a freshness
+the row does not have.
+
+This is not hypothetical — it is the **live** response today. Filter condition 3 withholds every
+member while `Role_Type__c` / `Mobile_Client_Facing__c` are unsupplied, so a live household gets
+`{"members": [], "dataAsOf": null}`, which the published contract declared invalid.
+
+[E06 filed the identical amendment on 2026-08-25](/05-specs/06-insights/changelog/) for the same field,
+the same reason and the same code behaviour. This pack did not, and that omission — not any
+difference in the two implementations — is the whole of why the two contracts disagreed. Worth
+remembering when the next pack serialises a nullable stamp.
+
+The test that should have caught it asserted only that the key exists
+(`TeamEndpointTests.cs:59`, `TryGetProperty("dataAsOf", out _)`), never that the value parses as a
+`date-time`. Tightened alongside this entry.
+
+**2026-08-31 — `/team` stops declaring a `503` it cannot send.**
+
+`05-contracts/openapi.yaml` only; no story text changed.
+
+`GET /api/v1/team` declared `503: UpstreamError`. It has no upstream. The path reads the projection the sync worker writes and makes no Salesforce call — [ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane) keeps mobile off Salesforce entirely — so middleware has never sent it and cannot. A declared status nobody sends is worse than an undeclared one: it asks every client to write and test a branch that is unreachable, and while it sits there it hides the actual answer, which is that staleness on this path is reported through `dataAsOf` and never through an error.
+
+`GET /api/v1/team/{memberId}/meeting-types` **keeps** its `503`, and `components/responses/UpstreamError` stays. That one does reach a scheduling provider, and it is a V2 route ([ADR-056](/01-constitution/constitution/#adr-056--scheduling-moves-to-v2)) whose upstream has not been chosen yet — removing it would be deleting a requirement rather than a wrong one.
+
+**2026-08-27 — the ADR caught up with the pack, and the card stopped promising fields it may not get.**
+
+[ADR-056](/01-constitution/constitution/#adr-056--scheduling-moves-to-v2) supersedes
+[ADR-034](/01-constitution/constitution/#adr-034--calendly-depth-in-v1). Since 1.0.1 this pack, the
+specs index and the status tracker all had scheduling at V2 and **MT-03** *Won't*, while ADR-034 remained
+Accepted and read *"Calendly is the V1 adapter"* — so the highest-precedence record contradicted every
+document below it, and a reader following precedence would have built it. The design in ADR-034 is
+unchanged and still the contract for the day it ships; only the date moved.
+
+**MT-01 card fields now match the wire.** On 2026-08-25 `role`, `initials`, `firstName` and `lastName`
+were relaxed to optional in `openapi.yaml` because the Callaway resource supplies only `userId`, `name`,
+`isPrimary`, `email` and `phone` — but `02-specify.md` still said every card shows role and an avatar. A
+card now renders without the role line rather than showing a placeholder, and middleware does not invent
+what it was not given.
+
+The Callaway resource path is updated to `/services/apexrest/mobile/v1/team` per the 26 Aug design
+revision. The 1.0.1 entry below keeps the old path, since that is where the 4-and-18-member measurement
+was taken.
+
+Also: §9 claimed “§8 Paths 1–3” after 1.0.1 removed Path 3; `home.team_preview` corrected to
+`home.teamPreview` (the wire is camelCase — see [data-model.md §12](/03-data/data-model/)); the
+horizontal rule at the top of §0 was being swallowed into the preceding sentence.
+
+**Still blocked, unchanged:** `Role_Type__c` / `Mobile_Client_Facing__c`. Filter condition 3 excludes
+everyone until Callaway ships one of them, so both sandbox households render empty. Now tracked in
+[status.md](/04-integrations/status/), which had no E05 row at all.
+
+## 1.0.1 — 2026-08-11
+
+**Scope — scheduling moved to V2.** The calendar solution is not finalised, so **MT-03** becomes
+Won't and the pack now covers Call and Email only. Reduced to a MoSCoW tag per the Won't rule in
+[AGENTS.md](/agents/). `05-contracts/scheduling.md` and
+[calendly.md](/04-integrations/calendly/) are retained unchanged and marked V2 — the
+provider-agnostic port is the part worth keeping whichever calendar wins, so deferring the provider
+decision costs nothing structurally. `team_scheduling` stays in the CFG-04 catalogue as a V2 key,
+platform-off, alongside `documents_docusign`. §8 loses Path 3; the acceptance bar is now two paths.
+
+**Contract — the client-facing filter is required, not preferred.** In `05-contracts/salesforce.md`
+§2.1, `Role_Type__c` and `Mobile_Client_Facing__c` move from **Should** to **Yes†**, with a footnote
+stating that at least one of the two must be supplied and that a household whose team cannot be
+filtered returns an **empty** list rather than an unfiltered one. §2.2 gains a *Required for UX*
+column so the split-name requirement (initials, surname sort) and the `IsActive` filter input are
+explicit rather than implied.
+
+Why it was raised: both are inputs to the §3 filter, so neither is optional in practice. With
+neither, the only remaining discriminator is free-text `TeamMemberRole` against a firm allow-list,
+which admits back-office staff the first time a role label is typed differently. `Role_Type__c` is
+preferred because a closed picklist cannot drift.
+
+Measured against the sandbox on 2026-08-11, which is what settled it: two households read through the
+Callaway `/accounts/v1/team` resource returned **4** and **18** members respectively, each carrying
+only `userId`, `name`, `email`, `phone` and `isPrimary`. Nothing in that payload distinguishes an
+advisor from back-office, so under this rule both households render empty until one of the two fields
+ships. That is the intended outcome — an unfiltered team is a privacy problem, an empty one is a
+visible gap.
+
+**Contract — `IsActive` moves off the wire.** Callaway confirmed on 2026-08-11 that the resource
+*"is only pulling ACTIVE users, inactive are ignored"*, so §3 condition 1 is satisfied before the
+payload arrives. `is_active` is no longer projected: a column that is always true restates the query
+rather than recording a fact. §3 is now a table naming **where** each condition is enforced, which
+also makes visible that condition 3 is the blocked one.
+
+The cost is written into §2.2 rather than left to be discovered: a departed advisor now leaves by
+disappearing from the response instead of arriving flagged inactive, so the projection must read
+absence as removal. That holds only while the upstream filter does.
+
 ## 1.0.0 — 2026-07-17
 
 - Discovery Spec Bundle lock. Behaviour SoT: `02-specify.md` (where present). Overview is context and acceptance demo only.

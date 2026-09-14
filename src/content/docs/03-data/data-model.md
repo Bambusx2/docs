@@ -4,10 +4,10 @@ title: "OnePoint Mobile App — Data Model"
 
 > Purpose: Canonical entity definitions for middleware API, Salesforce mapping, and mobile DTOs.  
 > Bundle: [README.md](/readme/) · [READY.md](/ready/) · [AGENTS.md](/agents/)  
-> Architecture: Tier A = Salesforce REST sync → local cache → mobile API. Holdings/performance from SF ([ADR-024](/01-constitution/constitution/#adr-024--holdings--orion-performance-source)). Tier B/C direct ingest out of Neopix V1 SOW ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). NW formula: ADR-038. Dual allocation taxonomies: ADR-010.  
+> Architecture: Tier A = Salesforce REST sync → local cache → mobile API. **Holdings and account performance arrive on a scheduled Orion API pull** ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data)) into the same `Holding` / `PerformanceDataPoint` rows ([ADR-037](/01-constitution/constitution/#adr-037--holdings-storage-schema)) — the schema does not change, only the writer. Tier B (direct eMoney) stays out of Neopix V1 SOW ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). NW formula: ADR-038. Dual allocation taxonomies: ADR-010.  
 > See also: [architecture.md](/02-architecture/architecture/), [constitution.md](/01-constitution/constitution/), [integrations/](/04-integrations/readme/).
 
-Last updated: July 19, 2026 (product folder rename; data classification section)
+Last updated: August 21, 2026 (ADR-052 / ADR-053 / ADR-054 — `client_links` added; §1.3 invite path split from the projection)
 
 ---
 
@@ -18,11 +18,12 @@ Normative security context: [architecture §9](/02-architecture/architecture/#9-
 | Class | Examples | Mobile API | Middleware logs | Device storage |
 |---|---|---|---|---|
 | Public / firm content | Insights articles (non-PII) | Yes | OK | Cache OK |
-| Client PII | Name, email, phone, address, DOB | Yes (need-to-know fields) | Truncate email/phone; never full SSN | Tokens only in Keychain/Keystore; no PII in AsyncStorage |
+| Client PII | Name, email, phone, address | Yes (need-to-know fields) | Truncate email/phone; never full SSN | Tokens only in Keychain/Keystore; no PII in AsyncStorage |
 | Financial | Balances, holdings, NW, performance | Yes when flagged on | No raw dumps; ids + amounts only as required for debug with redaction policy | Display DTOs in memory; no offline financial DB this delivery unless Phase B says otherwise |
 | Restricted identity | Full SSN/TIN (`Account.OASP_FSC__SSN__c`) | Never | **Never** | Never |
-| SSN last-4 | `ssn_last4` when present | Yes (profile) | Avoid; prefer omit | Not persisted locally beyond session DTOs |
-| Secrets | Okta Admin API, SF creds, vault API keys, feed auth | Never | **Never** | Never |
+| SSN last-4 | — | **Never** | **Never** | **Never** — not held at all ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)) |
+| Secrets | Auth0 Admin API, SF creds, vault API keys, feed auth | Never | **Never** | Never |
+| Activation secrets | Invite and reset link tokens (§1.5 `client_links`) | Accepted on `POST /links/redeem`; returned in plaintext **once**, on the response that mints it | **Never** — log the link id, never the token or the provider URL | Never |
 | Session | Access / refresh tokens | N/A (held by app) | Never | Keychain / Keystore only |
 | Audit | Impersonation sessions | Admin APIs only | Audit store ≥ 2 years | N/A |
 
@@ -31,7 +32,8 @@ Rules:
 1. Missing financial facts → empty list / `unavailable` / fixtures — never invent.  
 2. Document binaries live in vault only — middleware may proxy short-lived URLs, not retain blobs ([ADR-030](/01-constitution/constitution/#adr-030--document-vault-api-path)).  
 3. Household-wide FA visibility this delivery ([ADR-026](/01-constitution/constitution/#adr-026--householding-and-account-privacy)) does not authorize cross-parent access.  
-4. Profile proposals may carry PII diffs; staff decide in Salesforce — mobile never receives another person’s login identity.
+4. Profile proposals may carry PII diffs; staff decide in Salesforce — mobile never receives another person’s login identity.  
+5. **Invite and reset tokens transit Salesforce by design** — that is the invitation mechanism ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce), [ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)), not an exception granted to the *Secrets* row above. Possession permits activation, so the Person Account fields carrying them are excluded from field history, reports and exports, and the value is never logged on either side. What makes this different from routing a provider set-password ticket through the CRM is narrow and checkable: the token is revocable by middleware, single-use, non-expiring, and contains no provider material. Middleware stores only the hash (§1.5).
 
 ---
 
@@ -54,7 +56,7 @@ Source notation
 | `Middleware` | Middleware-owned persistence only | `Middleware uuid` |
 | `—` | No upstream field |  |
 
-System prefixes: `SF` = Salesforce (sole CRM ingest for identity/flags/accounts) · `Orion` = reference only for field-gap analysis (not called by middleware) · `IdP` = OIDC ID token / user directory API (implementation: Okta — see §13.3) · `eMoney` = reference for planning field names · `Vault` = eMoney Vault · `InsightsFeed` = external insights feed (V1 RSS/JSON via standardized doc — see §6) · `Calendly` (scheduling adapter) · `DocuSign` · `Mobile` = device-local
+System prefixes: `SF` = Salesforce (sole CRM ingest for identity/flags/accounts) · `Orion` = reference only for field-gap analysis (not called by middleware) · `IdP` = OIDC ID token / user directory API (implementation: Auth0 — see §13.3) · `eMoney` = reference for planning field names · `Vault` = eMoney Vault · `InsightsFeed` = external insights feed (V1 RSS/JSON via standardized doc — see §6) · `Calendly` (scheduling adapter) · `DocuSign` · `Mobile` = device-local
 
 ID formats: `uuid` for middleware/API; Salesforce 18-char IDs in `sf_*` fields; external system IDs in `*_external_id` fields.
 
@@ -74,7 +76,7 @@ People are **Person Accounts** — `Account` records with `IsPersonAccount = tru
 Account (parent / CRM household)           ← middleware ClientAccount — client wrapper
 │
 ├── Account[] (Person Account)           ← middleware ClientUser — IsPersonAccount = true
-│      Account.ParentId → parent
+│      Account.Primary_Account__pc → parent
 │
 └── Account[] (Orion-synced child)       ← may map to middleware Household and/or ClientEntity — confirm with OnePoint
        │   OASP_FSC__Category__c = Household (observed); OnePoint: "Client Entity" is FA primary owner
@@ -91,7 +93,7 @@ Terminology note: Middleware entity `Household` currently maps to the Orion-sync
 | SF layer | Middleware entity | Filter / join | Cardinality |
 |---|---|---|---|
 | `Account` (parent) | `ClientAccount` | Parent RT — TBD | 1 parent → N persons + N Orion children |
-| `Account` (Person Account) | `ClientUser` | `IsPersonAccount = true` AND `ParentId` = parent | N persons → **1** parent |
+| `Account` (Person Account) | `ClientUser` | `IsPersonAccount = true` AND `Primary_Account__pc` = parent ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)) | N persons → **1** parent |
 | `Account` (Orion child) | `Household` (and/or `ClientEntity` — TBD) | `IsPersonAccount = false` + **Client Entity** RT; `OASP_FSC__Category__c` = `Household` — observed Callaway | 1+ children per parent; N → N `FinancialAccount` |
 | `FinServ__FinancialAccount__c` | `FinancialAccount` | Primary owner → Client Entity child `Account`; confirm `FinServ__Household__c` vs `Household_Organization__c` | 1 → N `Holding` |
 | `FinServ__FinancialAccountRole__c` | `FinancialAccountRole` | `FinServ__RelatedContact__c` → Person Account Contact (often blank) | N roles per FA |
@@ -102,7 +104,9 @@ Account visibility: Household-wide account visibility this delivery ([ADR-026](/
 
 Each Person Account has a paired `Contact` (`Account.PersonContactId`) — middleware uses the **Person Account** (`Account.Id`) as primary key via `ClientUser.sf_person_account_id`; ingest `PersonContactId` only when an SF integration requires the Contact Id.
 
-Callaway to confirm: Person vs Orion child **record type** developer names; `ParentId` vs `AccountContactRelation` for person → parent link; Client Entity vs Household RT mapping.
+Callaway to confirm: Person vs Orion child **record type** developer names; Client Entity vs Household RT mapping.
+
+The person → parent link is **answered**: neither `ParentId` nor `AccountContactRelation` but `Account.Primary_Account__pc`, per Callaway's advisor-location plan (29 Jul 2026) and measured against the sandbox on 7 Sep 2026 — `ParentId` is null on every Person Account in the org ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).
 
 ---
 
@@ -124,6 +128,8 @@ erDiagram
     Household ||--o| PlanningOverview : has
 
     ClientUser ||--o| ClientInvite : provisioned_via
+    ClientUser ||--o{ ClientLink : activated_by
+    ClientInvite ||--o| ClientLink : carries
     ClientUser }o--o| Household : active_household
 
     FinancialAccount ||--o{ Holding : contains
@@ -141,11 +147,41 @@ erDiagram
 
 ---
 
+## 0.1 Salesforce record types → middleware entities
+
+**"Household" means two different things**, and mixing them up has cost real time. Salesforce and
+Orion each use the word for a different record, and our entity names line up with the *opposite* one.
+
+| Salesforce record type | What it is | Middleware entity |
+|---|---|---|
+| **Household** (parent `Account`) | the **family** — the client relationship with the firm | `ClientAccount` §1.1 |
+| **Person Account** | the **individual** | `ClientUser` §1.2 |
+| **Client Entity** (child `Account`, `OASP_FSC__Category__c = Household`) | an **Orion portfolio grouping**, synced by OASP | our `Household` §3.1 |
+
+So Salesforce's *Household* is our `ClientAccount`, and our `Household` is Salesforce's *Client Entity*
+— exactly inverted. The entity keeps its name for now; renaming it touches the domain type, the EF
+configuration and a migration, and is a separate decision.
+
+**They are not one-to-one.** Callaway, Workshop 5: *"there isn't a one-to-one relationship always with
+a household in Salesforce and a household in Orion"* — several Orion groupings can hang off one
+family, because Orion does not really model households and synthesises these Accounts.
+
+What hangs off which:
+
+- **Family** (parent) — feature flags (§2.3), the advisory team, the client relationship.
+- **Orion grouping** (child) — portfolio balances, performance, OASP rollups.
+- **Person** — identity, profile, login.
+
+Resolving between them, per Callaway's advisor-location plan: Person Account → `Primary_Account__pc`
+→ the family; Client Entity → `ParentId` → the family.
+
+---
+
 ## 1. Identity & access
 
 ### 1.1 `ClientAccount`
 
-CRM **parent** Account — client wrapper in Salesforce. **Person Accounts** and **Orion household** child Accounts both use `Account.ParentId` → this record (different record types).
+CRM **parent** Account — client wrapper in Salesforce. **Person Accounts** reach it through `Account.Primary_Account__pc`; **Orion household** child Accounts through `Account.ParentId`. Two different fields for two different record types — not one hop with two names ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -168,7 +204,7 @@ FSC Account fields: `FinServ__RelationshipStartDate__c` and other FinServ fields
 
 ### 1.2 `ClientUser`
 
-Individual client — a Salesforce **Person Account** (`Account` where `IsPersonAccount = true`). May or may not have mobile login (`idp_subject` null until invited). Belongs to exactly **one** parent `ClientAccount` via `Account.ParentId`. When authenticated, scoped to parent `ClientAccount` and may access **one or all** child `Household` rows under that parent (see §14 #4).
+Individual client — a Salesforce **Person Account** (`Account` where `IsPersonAccount = true`). May or may not have mobile login (`idp_subject` null until invited). Belongs to exactly **one** parent `ClientAccount` via `Account.Primary_Account__pc`, delivered as `householdId` on `person-details` ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)). When authenticated, scoped to parent `ClientAccount` and may access **one or all** child `Household` rows under that parent (see §14 #4).
 
 Includes **My Profile** fields for this delivery (personal info, address, suitability, proposal-based edit under staff review — [E02](/05-specs/02-users/02-specify/) **C-05**–**C-07**, **A-09**). Full auto-commit profile/suitability edit remains Won't ([ADR-022](/01-constitution/constitution/#adr-022--phase-1-explicit-exclusions)). `GET /profile` returns a `ClientUser` payload with a nested `suitability` object (Must subset below).
 
@@ -181,18 +217,14 @@ Financial Services Cloud (managed package): Contact-level FinServ fields are rea
 | `id` | uuid | PK | Middleware |  |
 | `sf_person_account_id` | string(18) | UK | `Account.Id` | Person Account Id; `IsPersonAccount = true` |
 | `sf_person_contact_id` | string(18) | UK | `Account.PersonContactId` | Paired Contact Id — read-only; for SF integrations only |
-| `client_account_id` | uuid | FK | `Account.ParentId` | Middleware FK → `ClientAccount.id` |
+| `client_account_id` | uuid | FK | `Account.Primary_Account__pc` | Middleware FK → `ClientAccount.id`. **Not** `Account.ParentId`, and **not** the `clientAccountId` of `person-details` — that field is the Client Entity and is null in this org |
 | `active_household_id` | uuid | FK | Middleware | Selected child `Household` when N > 1; null = use `is_primary` or aggregate — **TBD** |
 | `household_ids` | uuid[] |  | Middleware (computed) | All child households synced for parent |
 | `first_name` | string(40) | Yes | `Account.FirstName` | Max 40 chars in SF; greeting unless `preferred_name` set |
 | `middle_name` | string(40) |  | `Account.MiddleName` | Max 40 chars in SF |
-| `last_name` | string(80) | Yes | `Account.LastName` | Max 80 chars in SF |
-| `full_name` | string(203) | Yes | `Account.Name` | SF compound field; **read-only**; auto-generated from `Salutation`, `FirstName`, `MiddleName`, `LastName` |
 | `email` | string(255) | UK | `Account.PersonEmail` | Login match candidate; must match `IdP OIDC email` claim when authenticated |
 | `phone` | string(40) |  | `Account.PersonHomePhone` | Click-to-call display |
 | `mobile_phone` | string(40) |  | `Account.PersonMobilePhone` |  |
-| `date_of_birth` | date |  | `Account.PersonBirthdate` | Standard Person Account field; SF label **Birthdate** |
-| `ssn_last4` | string(4) |  | `Account.FinServ__LastFourDigitSSN__pc` | FSC Contact field `FinServ__LastFourDigitSSN__c`; encrypted; last 4 only |
 | `occupation` | string(80) |  | `Account.FinServ__Occupation__pc` | FSC Contact field `FinServ__Occupation__c` |
 | `employer` | string(255) |  | `Account.FinServ__CurrentEmployer__pc` | FSC Contact field `FinServ__CurrentEmployer__c` |
 | `mailing_street` | string(255) |  | `Account.PersonMailingStreet` |  |
@@ -215,13 +247,14 @@ Financial Services Cloud (managed package): Contact-level FinServ fields are rea
 | `idp_subject` | string(128) | UK | `IdP OIDC sub` | OIDC subject (`sub`); null when person has no mobile login; SF write-back `Account.Okta_User_Id__c` (§13.3) |
 | `role` | enum |  | `IdP OIDC role` | `client`, `administrator`; null when not authenticated |
 | `status` | enum |  | `IdP User.status` \| `SF Account.Mobile_Status__c` | `not_invited`, `invited`, `active`, `disabled`, `removed`; null when not authenticated |
+| `last_synced_at` | datetime |  | Middleware | Stamped **only when a CRM projection completes** — never at invite time ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)). Null from invitation until the first S-01 pass finishes. **C-19** readiness is derived from it, so a timestamp that is *set* rather than *earned* reports a client ready with no household and an empty account name — the empty Home C-19 exists to prevent. S-01 claims rows oldest-first with nulls first, which puts a just-invited client at the head of the queue |
 | `last_login_at` | datetime |  | Middleware | Updated on each successful interactive login |
 | `sf_last_login_at` | datetime |  | `Account.Last_Mobile_Login__c` | **Write-back** to Person Account for advisor visibility ([A-08](/05-specs/02-users/02-specify/)) |
 | `mfa_enrolled` | boolean |  | `IdP User.mfaEnrolled` | Read-only from IdP; MFA not enforced this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
 | `biometric_enabled` | boolean |  | Mobile (device keychain) | Device-local preference |
 | `is_mobile_user` | boolean | Yes | Middleware (computed) | `true` when `idp_subject` is set |
 | `preferred_name` | string(80) |  | `Account.FinServ__PreferredName__pc` | FSC Contact field `FinServ__PreferredName__c` |
-| `avatar_initials` | string(4) |  | Middleware (computed) | From `Account.FirstName` + `Account.LastName` |
+| `avatar_initial` | string(1) |  | Middleware (computed) | First letter of `Account.FirstName`. One letter, not two — the surname is not held ([ADR-050](/01-constitution/constitution/#adr-050--identifying-client-fields-removed-from-the-mobile-surface)) and must not be recovered by splitting another field |
 | `client_since` | date |  | `Account.CreatedDate` (date part) | **Client since** on My Profile hub (**C-05** / **C-06**); not parent `relationship_start_date` |
 | `terms_accepted_at` | datetime |  | `Account.Mobile_Terms_Accepted_At__c` | **Write-back** after legal accept ([C-24](/05-specs/02-users/02-specify/)) |
 | `terms_accepted_version` | string(64) |  | `Account.Mobile_Terms_Accepted_Version__c` | Version id from middleware config |
@@ -235,7 +268,7 @@ Financial Services Cloud (managed package): Contact-level FinServ fields are rea
 | `created_at` | datetime | Yes | `Account.CreatedDate` |  |
 | `updated_at` | datetime | Yes | `Account.LastModifiedDate` |  |
 
-Ingest filter: `Account.IsPersonAccount = true` AND `Account.ParentId = :parentAccountId`.
+Ingest filter: `Account.IsPersonAccount = true` AND `Account.Primary_Account__pc = :parentAccountId`.
 
 `Account.Name`: Do not write from middleware — ingest only.
 
@@ -251,35 +284,60 @@ Not suitability: `PartyProfileRisk` (standard FSC) is KYC/AML risk category (`Hi
 
 ### 1.3 `ClientInvite`
 
-Provisioning record when advisor clicks **Invite to client portal** in Salesforce (Workshop 4). SF triggers middleware; middleware **syncs CRM data then provisions IdP user** and sends invite email (implementation: Okta — §13.3).
+Provisioning record when advisor clicks **Invite to client portal** in Salesforce (Workshop 4). SF triggers middleware; middleware **provisions the IdP user and mints the invitation link** (implementation: Auth0 — §13.3), and answers synchronously with the link ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)). **Middleware sends no mail** — Salesforce merges the link into its own template and dispatches ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)).
 
-#### Provisioning sync steps (`POST /api/v1/invites`)
+#### Provisioning steps (`POST /api/v1/invites`)
+
+Creating an identity needs only an email address and a first name, and both arrive in the request body. The CRM graph is **not** read here — see the projection below.
+
+**The row may already exist.** An advisor can preview a household before inviting anyone
+([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)),
+which creates the `ClientUser` and projects the graph without an Auth0 identity and without mail. Such a
+row carries **no `idp_subject`**, **`last_synced_at` null**, and `mobile_status` **`not_invited`** — the
+existing value, not a new one. Access gates on *active*, so it resolves for nobody at `/me`. The invite then fills in what is missing rather than creating a second record, and the
+projection that follows it is what finally stamps `last_synced_at`.
+
+| Step | SF read | Middleware write |
+|:---:|---|---|
+| 1 | — (person supplied in the request body) | `ClientInvite` row, status `pending`, with actor, idempotency key and correlation id |
+| 2 | — | `client_links` row (§1.5): purpose `invite`, token **hash**, linked to the invite |
+| 3 | — | IdP provision; capture `idp_subject` |
+| 4 | — | `ClientUser` (idp_subject, email, display name, status `invited`, **`last_synced_at` null**) + an **empty** `ClientAccount` wrapper |
+| 5 | — | `ClientInvite` → `sent`; respond `200` with `id`, `sfPersonAccountId`, `status`, `idpSubject`, `appLink` |
+| 6 | — | Queue the projection below, off the response path |
+
+The invite row commits **before** the IdP call, so a provider timeout leaves a record to reconcile rather than nothing. The empty `ClientAccount` is not incidental: the projection returns immediately when it is absent, so without it the graph could never be filled later.
+
+#### Projection steps (S-01, after the invite — [ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite))
+
+These were steps 1–5 of the invite call. They fill the household nobody looks at until the client has set a password and opened the app, and they are the reason the invite path no longer needs middleware's Salesforce **read** credentials — those become a dependency of the client reaching Home, not of the invitation being sent.
 
 | Step | SF read | Middleware write |
 |:---:|---|---|
 | 1 | Person `Account` by `personAccountId` (`IsPersonAccount = true`) | `ClientUser` |
-| 2 | Parent `Account` via `ClientUser.Account.ParentId` | `ClientAccount` |
+| 2 | Parent `Account` via `ClientUser.Account.Primary_Account__pc` — read from `person-details.householdId`, not queried | `ClientAccount` |
 | 3 | Sibling child `Account` records where `ParentId` = parent, `IsPersonAccount = false` (Orion household RT) | `Household[]` (0..N) |
 | 4 | Per child: `FinServ__FinancialAccount__c`, holdings, performance, planning, flags | `FinancialAccount[]`, `Holding[]`, etc. |
-| 5 | `AccountTeamMember` on parent | `TeamMember[]` on `ClientAccount` |
-| 6 | — | IdP provision + invite email; set `ClientUser.idp_subject` |
-| 7 | — | `ClientInvite` audit row |
+| 5 | `/mobile/v1/team` for the parent — Callaway resolves the Related Division and its Public Group; `AccountTeamMember` is **not** the source ([E05 contract](/05-specs/05-my-team/05-contracts/salesforce/)) | `TeamMember[]` on `ClientAccount` |
+| 6 | — | Resolve the active household and stamp `ClientUser.last_synced_at` |
 
-Re-sync on schedule (`SFSyncBatch`) and on login refresh; invite triggers **initial materialization** for that person's parent account tree.
+A pass is queued immediately after the invite response; the scheduled worker (every five minutes, oldest-synced first, nulls first) remains the safety net rather than the primary mechanism. Re-sync also on schedule (`SFSyncBatch`) and on login refresh.
+
+Stated rather than hidden: while a client waits for the projection, Salesforce shows `accepted` / `active`, so an advisor cannot see that it is outstanding. Failures surface to support through the **SP-01** sync-job record. Advisor-side visibility would be a second write-back field and a separate decision.
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
 | `id` | uuid | PK | Middleware |  |
 | `sf_person_account_id` | string(18) | FK | `SF Account.Id` (Person Account) | Invited person |
-| `client_account_id` | uuid | FK | `SF Account.ParentId` → `ClientAccount.sf_account_id` | Parent account synced |
-| `household_ids` | uuid[] |  | Middleware (computed) | Child households synced at invite time |
+| `client_account_id` | uuid | FK | `SF Account.Primary_Account__pc` → `ClientAccount.sf_account_id` | Parent account synced |
+| `household_ids` | uuid[] |  | Middleware (computed) | Child households known to the invitation. **Empty at invite time** under [ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite) — populated by the first projection, not by the call |
 | `invited_by_sf_user_id` | string(18) | Yes | `SF User.Id` (advisor) | Who clicked invite; write-back `Mobile_Invited_By__c` |
 | `last_resent_by_sf_user_id` | string(18) |  | `SF User.Id` | Who last resent; write-back `Mobile_Invite_Last_Resent_By__c` |
 | `idp_subject` | string(128) | UK | `IdP User.id` (after create) | OIDC `sub` assigned by IdP |
-| `email` | string(255) | Yes | `SF Account.PersonEmail` | Invite destination |
-| `status` | enum | Yes | Middleware | `pending`, `syncing`, `sent`, `accepted`, `failed`, `cancelled` — SF picklist `Mobile_Invite_Status__c` also includes `not_invited` (no `ClientInvite` row until invite) |
-| `sync_completed_at` | datetime |  | Middleware | SF tree materialized |
-| `idp_invite_ref` | string(128) |  | `IdP` invite reference |  |
+| `email` | string(255) | Yes | `SF Account.PersonEmail` (via the request `personEmail`) | The IdP username. Supplied in the request body rather than read from Salesforce; S-01 re-reads it on every pass, so drift self-corrects within the sync window |
+| `status` | enum | Yes | Middleware | `pending`, `syncing`, `sent`, `accepted`, `failed`, `cancelled` — SF picklist `Mobile_Invite_Status__c` also includes `not_invited` (no `ClientInvite` row until invite). **`syncing` is no longer produced on the invite path** ([ADR-053](/01-constitution/constitution/#adr-053--the-invite-call-is-synchronous)): the call completes provisioning, so a success answers `sent` and no one observes an intermediate state. Retained in the enum and the picklist for records that already carry it |
+| `sync_completed_at` | datetime |  | Middleware | SF tree materialized. Set by the projection, not by the invite call; `ClientUser.last_synced_at` is the value **C-19** readiness reads |
+| `idp_invite_ref` | string(128) |  | Middleware | `idp_subject` + invite-sent timestamp. No provider invitation is created at invite time ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)), so there is no provider reference to record — the invitation the client holds is the `client_links` token (§1.5) |
 | `sent_at` | datetime |  | Middleware |  |
 | `last_resent_at` | datetime |  | Middleware | Write-back `Mobile_Invite_Last_Resent__c` |
 | `accepted_at` | datetime |  | Middleware | First successful login |
@@ -288,7 +346,7 @@ Re-sync on schedule (`SFSyncBatch`) and on login refresh; invite triggers **init
 
 Write-back to Person Account: `Mobile_Invite_Status__c`, `Mobile_Status__c`, `Okta_User_Id__c` (`idp_subject`), `Mobile_Invited_By__c`, `Mobile_Invite_Last_Resent__c`, `Mobile_Invite_Last_Resent_By__c` — see [02-specify.md](/05-specs/02-users/02-specify/) contracts appendix.
 
-Note: IdP user profile lives in middleware/IdP — `Okta_User_Id__c` on Person `Account` is the standard write-back of `idp_subject`.
+Note: IdP user profile lives in middleware/IdP — `Okta_User_Id__c` on Person `Account` is the standard write-back of `idp_subject`. **The field name is historical.** It is a deployed Salesforce field at Callaway and keeps its name under [ADR-055](/01-constitution/constitution/#adr-055--auth0-is-the-client-identity-provider); read it as *the IdP subject*, which is now an Auth0 `user_id`.
 
 ---
 
@@ -325,6 +383,36 @@ Audit trail when administrator uses login-as-client on native app (Workshop 3).
 | `started_at` | datetime | Yes | Middleware |  |
 | `ended_at` | datetime |  | Middleware |  |
 | `reason` | string(255) |  | Middleware | Support ticket ref |
+
+---
+
+### 1.5 `ClientLink` (`client_links`)
+
+The opaque token behind an invitation or a password-reset link ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). It is **not** a provider set-password ticket and bears no cryptographic relationship to one: it names an invitation or a reset request, and is exchanged for a freshly minted provider link at the moment the client clicks (`POST /api/v1/links/redeem`).
+
+**One mechanism, both purposes.** A second mechanism for reset would duplicate the revocation rules, the rate limits and the redemption route, and the two would drift. `purpose` is what stops a reset token being redeemed as an invitation.
+
+| Attribute | Type | Req | Source | Description |
+|---|---|:---:|---|---|
+| `id` | uuid | PK | Middleware | The only value that may be logged. Enough to trace a redemption |
+| `client_user_id` | uuid | FK | Middleware → `ClientUser.id` | Whose account the token activates |
+| `purpose` | enum | Yes | Middleware | `invite`, `reset` |
+| `invite_id` | uuid | FK | Middleware → `ClientInvite.id` | The invitation this token belongs to. **Null when `purpose = reset`** |
+| `token_hash` | string(64) | UK | Middleware | Base64 of the SHA-256 of the token. A slow KDF would buy nothing: the token is 256 bits of CSPRNG output, so there is no guessable pre-image to protect — the hash exists so that a database read does not yield usable tokens |
+| `created_at` | datetime | Yes | Middleware | Minting time. There is **no expiry column**, deliberately — **A-01** has said invitations do not expire since the 17 July lock |
+| `redeemed_at` | datetime |  | Middleware | When the token was **first** exchanged for a provider link. Starts the idempotency window; does not end the token's life. A later redemption inside the window must not move it, or a client refreshing the page extends their own window indefinitely |
+| `spent_at` | datetime |  | Middleware | When the client actually completed the password set. **This** is what spends the token |
+| `revoked_at` | datetime |  | Middleware | Set by resend (**A-02**), cancel (**A-10**) and remove access (**A-07**) |
+
+Redeemable when `revoked_at` and `spent_at` are both null, and either `redeemed_at` is null or the redemption window (15 minutes) has not elapsed.
+
+Three properties are load-bearing and easy to get wrong:
+
+- **The plaintext is held nowhere.** It is returned exactly once — in the response Salesforce merges — and is not reproducible afterwards from anything middleware holds. A lost link is replaced by a resend, never recovered.
+- **Redemption does not spend the token; setting the password does.** Corporate mail scanners fetch URLs before a person sees them, and a token spent by a scanner kills the invitation in transit — the client is told their invitation is invalid before they have touched it.
+- **Revocation lives here, not in the identity provider.** That is what makes C-01's *"a cancelled or removed token cannot complete sign-up"* enforceable without depending on the provider having deleted anything. Minting a new token for the same client and purpose revokes the previous one in the same operation, so only the newest message can activate the account.
+
+Classification: **Activation secrets** in the table at the top of this file. Never logged, never written to Salesforce field history, never returned on any other response.
 
 ---
 
@@ -366,10 +454,11 @@ Per-household overrides — advisor toggles individual clients; admin can also s
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
-| `household_id` | uuid | PK, FK | `SF Mobile_Feature_Flags__c.Account__c` → child `Household.sf_account_id` | Per Orion child household |
+| `household_id` | uuid | PK, FK | `SF Mobile_Feature_Flags__c.Account__c` → the **Household record-type Account (parent)**, i.e. `ClientAccount.sf_account_id` — see §0.1 | **One set per family**, not per Orion household and not per person. The column name is historical; it is the parent that is keyed |
 | `portfolio_enabled` | boolean | Yes | `SF Mobile_Feature_Flags__c.Portfolio_Enabled__c` | Master portfolio tab |
 | `portfolio_provider` | enum | Yes | `SF Mobile_Feature_Flags__c.Portfolio_Provider__c` | `orion`, `investnet`, `none` |
 | `portfolio_ytd_realized_gl` | boolean | Yes | `SF Mobile_Feature_Flags__c.Portfolio_YTD_Realized_GL__c` | Subject to firm mandatory list |
+| `portfolio_performance_chart` | boolean | Yes | SF `Mobile_Feature_Flags__c` (TBD — proposed `Portfolio_Performance_Chart__c`) | **P-11** two-bar performance chart. **Defaults `true`** — absence resolves the key on, not off (client email 2026-09-02) |
 | `planning_enabled` | boolean | Yes | `SF Mobile_Feature_Flags__c.Planning_Enabled__c` |  |
 | `planning_overview` | boolean | Yes | `SF Mobile_Feature_Flags__c.Planning_Overview__c` |  |
 | `planning_expenses` | boolean | Yes | `SF Mobile_Feature_Flags__c.Planning_Expenses__c` |  |
@@ -465,7 +554,7 @@ Single managed investment account (brokerage, IRA, trust account, etc.). Sourced
 | `sf_financial_account_id` | string(18) | UK | `FinServ__FinancialAccount__c.Id` | SF record Id |
 | `orion_account_external_id` | string(64) | UK | `FinServ__FinancialAccount__c.FinServ__SourceSystemId__c` | External ID |
 | `display_name` | string(255) | Yes | `FinServ__FinancialAccount__c.Name` | Client-facing label |
-| `account_number_masked` | string(32) |  | `FinServ__FinancialAccount__c.FinServ__FinancialAccountNumber__c` (masked) | e.g. `****4821` |
+| `account_number_masked` | string(32) |  | `FinServ__FinancialAccount__c.FinServ__FinancialAccountNumber__c` (masked) | **Three digits** — `***821` ([ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits)). Middleware truncates whatever the source sends and never widens a mask it receives |
 | `custodian_id` | uuid | FK | `FinServ__FinancialAccount__c.OASP_FSC__Custodian__c` → `Custodian.sf_custodian_id` | Lookup to §3.2 |
 | `account_type` | enum | Yes | `FinServ__FinancialAccount__c.FinServ__FinancialAccountType__c` → §9.1 | See §9.1 |
 | `registration_type` | string(64) |  | `FinServ__FinancialAccount__c.OASP_FSC__Registration__c` | Lookup → Registration; display via `Registration_Name__c` formula if needed |
@@ -527,7 +616,7 @@ Position within a financial account. Synced from Salesforce (Orion Data Sync for
 
 ### 3.5 `PerformanceDataPoint`
 
-Time series for account performance chart — synced from Salesforce (Orion/OASP performance objects). See [salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/) (**P-05**).
+Performance points for the household and for each managed account — pulled from the **Orion API** by the scheduled worker, not Salesforce ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data), 2026-08-25). Feeds the mountain chart (series) and the **P-11** two-bar chart (period return). See [salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/) (**P-05**).
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -536,7 +625,7 @@ Time series for account performance chart — synced from Salesforce (Orion/OASP
 | `date` | date | Yes | `SF <OrionPkgPerformance>.Date__c (TBD)` | Point date |
 | `market_value` | decimal(19,4) | Yes | `SF <OrionPkgPerformance>.Market_Value__c (TBD)` |  |
 | `return_pct` | decimal(8,4) |  | `SF <OrionPkgPerformance>.Return_Pct__c (TBD)` | Cumulative or period TWR |
-| `timeframe` | enum | Yes | Middleware (request param) | `1M`, `3M`, `6M`, `YTD`, `1Y`, `3Y` |
+| `timeframe` | enum | Yes | Middleware (request param) | `YTD`, `LAST_YEAR` (Prior Full Year) — **and no others**. The 1M / 3M / 6M / 1Y / 3Y set was withdrawn by the client email of 2026-09-02: *“for only the following time periods: Year to Date (YTD), Last Year (Prior Full Year)”* |
 | `as_of` | datetime | Yes | `SFSyncBatch.completed_at` | Sync batch time |
 
 Composite UK: (`financial_account_id`, `date`, `timeframe`)
@@ -545,7 +634,7 @@ Composite UK: (`financial_account_id`, `date`, `timeframe`)
 
 ### 3.6 `AssetAllocationSlice`
 
-Allocation segment — **two distinct scope calculations** (Workshop 6 / [ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)). For `portfolio_orion`, clients also get **two taxonomy dimensions** (Workshop 10 / [07-portfolio P-02](/05-specs/07-portfolio/02-specify/#p-02--see-orion-asset-allocation)): **by category** and **by class**, at **household** and **account** levels.
+Allocation segment — **two distinct scope calculations** (Workshop 6 / [ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)). For `portfolio_orion`, clients get **one taxonomy dimension** — **by category**, at **household** and **account** levels ([07-portfolio P-02](/05-specs/07-portfolio/02-specify/#p-02--see-orion-asset-allocation)). The **by class** dimension specified at 1.0.0 was removed by the client email of 2026-09-02 (*“Asset Class Allocation - Remove.”*). No `class` rows are projected and the allocation response has **no** class member — it was deleted from the contract at OpenAPI 2.0.1 ([07-portfolio CHANGELOG 1.1.1](/05-specs/07-portfolio/changelog/)). The removal is recorded there and in the [ADR-044](/01-constitution/constitution/#adr-044--orion-portal-parity-for-v1-portfolio) amendment; the `class` enum value below is a storage value this build never writes, not a served dimension.
 
 | `scope` value | Label | Data | Shown on |
 |---|---|---|---|
@@ -558,7 +647,7 @@ Allocation segment — **two distinct scope calculations** (Workshop 6 / [ADR-01
 | `household_id` | uuid | FK | child `Household.sf_account_id` |  |
 | `scope` | enum | Yes | Middleware (computed) | `portfolio_orion`, `planning_combined` |
 | `scope_entity_id` | uuid |  | `FinancialAccount.id` | Null = household-level; set = account-level (same FA as Portfolio account detail) |
-| `dimension` | enum | Yes | Middleware (computed) | `category` (Orion asset category) or `class` (Orion asset class). Planning scope may use a single planning taxonomy; do not reuse Orion codes. |
+| `dimension` | enum | Yes | Middleware (computed) | `category` (Orion asset category). `class` is **never written and never served** for `portfolio_orion` — removed by the client on 2026-09-02 and absent from the response since OpenAPI 2.0.1. Planning scope may use a single planning taxonomy; do not reuse Orion codes. |
 | `code` | string(64) | Yes | `SF <OrionPkgAllocation>.Code__c (TBD)` \| eMoney planning fields | Stable taxonomy code |
 | `label` | string(80) | Yes | `SF <OrionPkgAllocation>.Label__c (TBD)` \| Middleware (computed) | Client-facing name for `code` |
 | `value` | decimal(19,4) | Yes | `SF <OrionPkgAllocation>.Value__c (TBD)` \| Middleware (computed) | Dollar amount |
@@ -567,13 +656,44 @@ Allocation segment — **two distinct scope calculations** (Workshop 6 / [ADR-01
 | `source_system` | enum | Yes | Middleware (computed) | `orion`, `emoney`, `combined` |
 | `as_of` | datetime | Yes | `SFSyncBatch.completed_at` |  |
 
-Rules (`portfolio_orion`): All slices are read from Salesforce Orion/OASP allocation rollups — household and account, category and class. Middleware does not compute allocation from holdings or Positions provider. Household `value` for a code equals the sum of account-level `value` for that code across visible managed FAs. Unclassified value belongs in an explicit Unclassified slice from SF. Never remap Orion slices into `planning_combined` taxonomy (or the reverse).
+Rules (`portfolio_orion`): All slices are read from Salesforce Orion/OASP allocation rollups — household and account, **category only** (class rollups are not read, not projected and not served). Middleware does not compute allocation from holdings or Positions provider. Household `value` for a code equals the sum of account-level `value` for that code across visible managed FAs. Unclassified value belongs in an explicit Unclassified slice from SF. Never remap Orion slices into `planning_combined` taxonomy (or the reverse).
 
 Do not use eMoney gauge embeds — middleware computes and serves slices; presentation is custom (Workshop 6).
+
+> **`planning_combined` has no source today (2026-09-02).** The 26 Aug `financial-accounts` design
+> revision returns no allocation of any kind — no planning rollup, and no per-account eMoney holdings
+> from which one could be computed. [PL-03](/05-specs/08-planning/02-specify/#pl-03--see-planning-allocation)
+> therefore serves `status: "unavailable"` with no slices. This is the specified behaviour, not a
+> degradation: "allocation absent in Salesforce — status `unavailable`; slices are not invented."
+> `portfolio_orion` is unaffected. The two taxonomies are never merged
+> ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)), so the absence of one
+> cannot be covered by the other.
 
 ---
 
 ## 4. Planning (eMoney → Salesforce)
+
+> **Source corrected 2026-09-02.** This section previously mapped planning to custom objects
+> (`Planning_Overview__c`, `Financial_Goal__c`, `Expense_Item__c`). Callaway built it on **standard FSC
+> objects** instead, exposed through one resource. The entities below are unchanged; only their
+> provenance is restated to match what is actually served.
+>
+> | | |
+> |---|---|
+> | Resource | `POST /services/apexrest/mobile/v1/financial-accounts` (bulkified, `{"accountIds":[…]}` → `data[]` keyed by `requestedAccountId`) |
+> | Plan | `FinancialPlan` WHERE `AccountId` = household; first row by `LastModifiedDate DESC` |
+> | Goals | `FinancialGoal` WHERE `Household__c` = household — nested at `plan.goals[]`, present only when a plan exists |
+> | Expenses | `PartyExpense` WHERE `PartyId` = household — sibling array, always present, possibly empty |
+> | Linked accounts | **No source in the contract.** See §4.5 |
+> | Allocation | **No source in the contract.** See §3.6 note |
+>
+> Response rules the mapper must honour: `financialPlanning` is always an object, never top-level null —
+> absent data is `{"plan": null, "expenses": []}`. Keys under `financialPlanning` are snake_case.
+> Percent fields are documented as 0–1 decimals via `toDecimalPercent`; **see the open discrepancy in
+> [status.md](/04-integrations/status/)** — live `/financial-accounts` testing on 12 Aug returned
+> percentage-scaled values on the portfolio half. Salesforce picklists arrive lower-snake-cased
+> (`Housing` → `housing`, `IN_PROGRESS` → `in_progress`), which is **not** the same vocabulary as the
+> enums this document declares; the mapper translates and does not assume.
 
 ### 4.1 `PlanningOverview`
 
@@ -581,22 +701,27 @@ Household financial plan snapshot — one active row per household.
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
-| `household_id` | uuid | PK, FK | `SF Planning_Overview__c.Account__c` |  |
-| `sf_planning_overview_id` | string(18) | UK | `SF Planning_Overview__c.Id` | Custom object Id |
-| `total_assets` | decimal(19,4) |  | `eMoney Plan.totalAssets` → `SF Planning_Overview__c.Total_Assets__c` |  |
-| `total_liabilities` | decimal(19,4) |  | `eMoney Plan.totalLiabilities` → `SF Planning_Overview__c.Total_Liabilities__c` |  |
-| `net_worth` | decimal(19,4) | Yes | Middleware (computed) \| `eMoney Plan.netWorth` → `SF Planning_Overview__c.Net_Worth__c` | **Middleware-computed** from combined Orion + eMoney assets minus liabilities; Orion wins on duplicate account numbers. May differ from eMoney-native net worth. |
-| `net_worth_ytd_change` | decimal(19,4) |  | `eMoney Plan.netWorthYtdChange` → `SF Planning_Overview__c.Net_Worth_YTD_Change__c` |  |
-| `net_worth_ytd_change_pct` | decimal(8,4) |  | `eMoney Plan.netWorthYtdChangePct` → `SF Planning_Overview__c.Net_Worth_YTD_Change_Pct__c` |  |
-| `plan_probability_pct` | decimal(8,4) |  | `eMoney Plan.probability` → `SF Planning_Overview__c.Plan_Probability_Pct__c` | 0–1 success probability |
-| `monte_carlo_upside_pct` | decimal(8,4) |  | `eMoney MonteCarlo.upside` → `SF Planning_Overview__c.Monte_Carlo_Upside_Pct__c` |  |
-| `monte_carlo_median_pct` | decimal(8,4) |  | `eMoney MonteCarlo.median` → `SF Planning_Overview__c.Monte_Carlo_Median_Pct__c` |  |
-| `monte_carlo_downside_pct` | decimal(8,4) |  | `eMoney MonteCarlo.downside` → `SF Planning_Overview__c.Monte_Carlo_Downside_Pct__c` |  |
-| `plan_name` | string(255) |  | `eMoney Plan.name` → `SF Planning_Overview__c.Plan_Name__c` |  |
-| `insurance_cash_value` | decimal(19,4) |  | `SF Planning_Overview__c.Insurance_Cash_Value__c (TBD)` | NW asset input ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)) — confirm object/field with OnePoint |
-| `home_real_estate_value` | decimal(19,4) |  | `SF Planning_Overview__c.Home_Real_Estate_Value__c (TBD)` | eMoney/Zillow home value when synced ([ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)) |
-| `as_of` | datetime | Yes | `eMoney Plan.asOf` → `SF Planning_Overview__c.As_Of__c` |  |
-| `disclaimer_text` | string(512) |  | `SF Planning_Overview__c.Disclaimer_Text__c` |  |
+| `household_id` | uuid | PK, FK | `FinancialPlan.AccountId` → `plan.household_id` |  |
+| `sf_planning_overview_id` | string(18) | UK | `FinancialPlan.Id` → `plan.sf_planning_overview_id` | Standard FSC object Id — name retained for continuity |
+| `emoney_plan_external_id` | string(64) |  | `FinancialPlan.eMoney_External_ID__c` → `plan.emoney_plan_external_id` | **Pending metadata** — serialized `null` today |
+| `total_assets` | decimal(19,4) |  | `FinancialPlan.Total_Assets__c` → `plan.total_assets` | **eMoney plan-level aggregate, not a sum of accounts.** May or may not already include the Orion-managed book — unresolved, see [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) |
+| `total_liabilities` | decimal(19,4) |  | `FinancialPlan.Total_Liabilities__c` → `plan.total_liabilities` | Plan-level aggregate; no liability line items exist |
+| `net_worth` | decimal(19,4) |  | Middleware (computed) | **Middleware-computed** per [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns). Omitted when the composition strategy is `unknown` — not defaulted, not inferred |
+| `emoney_net_worth` | decimal(19,4) |  | `FinancialPlan.Net_Worth__c` → `plan.net_worth` | **Reconciliation only — never served.** Compared against the computed value; divergence beyond threshold is logged ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) §4, [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)) |
+| `net_worth_ytd_change` | decimal(19,4) |  | `plan.net_worth_ytd_change` |  |
+| `net_worth_ytd_change_pct` | decimal(8,4) |  | `plan.net_worth_ytd_change_pct` |  |
+| `plan_probability_pct` | decimal(8,4) |  | `plan.plan_probability_pct` | 0–1 success probability |
+| `monte_carlo_upside_pct` | decimal(8,4) |  | `plan.monte_carlo_upside_pct` |  |
+| `monte_carlo_median_pct` | decimal(8,4) |  | `plan.monte_carlo_median_pct` |  |
+| `monte_carlo_downside_pct` | decimal(8,4) |  | `plan.monte_carlo_downside_pct` |  |
+| `plan_name` | string(255) |  | `plan.plan_name` |  |
+| `insurance_cash_value` | decimal(19,4) |  | `plan.insurance_cash_value` | NW asset input ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)). **Serialized `null` today** — additive term, its absence does not block NW |
+| `home_real_estate_value` | decimal(19,4) |  | `plan.home_real_estate_value` | eMoney/Zillow home value ([ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)). **Serialized `null` today** |
+| `as_of` | datetime | Yes | `plan.as_of` |  |
+| `disclaimer_text` | string(512) |  | `plan.disclaimer_text` | e.g. "Planning values provided by eMoney; for informational purposes only." |
+
+`plan` is `null` when the household has no `FinancialPlan`. That is the PL-01 "no active plan" case —
+tab hidden, not an empty overview.
 
 ---
 
@@ -605,19 +730,19 @@ Household financial plan snapshot — one active row per household.
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
 | `id` | uuid | PK | Middleware |  |
-| `household_id` | uuid | FK | `SF Financial_Goal__c.Account__c` |  |
-| `sf_goal_id` | string(18) | UK | `SF Financial_Goal__c.Id` |  |
-| `emoney_goal_external_id` | string(64) | UK | `eMoney Goal.id` |  |
-| `name` | string(255) | Yes | `eMoney Goal.name` → `SF Financial_Goal__c.Name` | e.g. `Retirement` |
-| `goal_type` | enum |  | `eMoney Goal.type` → `SF Financial_Goal__c.Goal_Type__c` | `retirement`, `education`, `purchase`, `legacy`, `other` |
-| `target_amount` | decimal(19,4) |  | `eMoney Goal.targetAmount` → `SF Financial_Goal__c.Target_Amount__c` |  |
-| `funded_amount` | decimal(19,4) |  | `eMoney Goal.fundedAmount` → `SF Financial_Goal__c.Funded_Amount__c` |  |
-| `funded_pct` | decimal(8,4) | Yes | `eMoney Goal.fundedPercent` → `SF Financial_Goal__c.Funded_Pct__c` | Progress bar |
-| `probability_pct` | decimal(8,4) | Yes | `eMoney Goal.probability` → `SF Financial_Goal__c.Probability_Pct__c` | Circular gauge |
-| `target_year` | int | Yes | `eMoney Goal.targetYear` → `SF Financial_Goal__c.Target_Year__c` |  |
-| `status` | enum |  | `eMoney Goal.status` → `SF Financial_Goal__c.Status__c` | `on_track`, `at_risk`, `off_track` |
+| `household_id` | uuid | FK | `FinancialGoal.Household__c` → `goals[].household_id` |  |
+| `sf_goal_id` | string(18) | UK | `FinancialGoal.Id` → `goals[].sf_goal_id` |  |
+| `emoney_goal_external_id` | string(64) | UK | `FinancialGoal.eMoney_External_ID__c` → `goals[].emoney_goal_external_id` | **Pending metadata** — serialized `null` today |
+| `name` | string(255) | Yes | `goals[].name` | e.g. `Retirement` |
+| `goal_type` | enum |  | `goals[].goal_type` | `retirement`, `education`, `purchase`, `legacy`, `other`. Arrives as a lower-snake-cased picklist — an unrecognised value maps to `other` and is logged, never dropped silently |
+| `target_amount` | decimal(19,4) |  | `goals[].target_amount` |  |
+| `funded_amount` | decimal(19,4) |  | `goals[].funded_amount` |  |
+| `funded_pct` | decimal(8,4) | Yes | `goals[].funded_pct` | Progress bar |
+| `probability_pct` | decimal(8,4) | Yes | `goals[].probability_pct` | Circular gauge |
+| `target_year` | int | Yes | `goals[].target_year` | **Arrives as a string** (`"2032"` in the 26 Aug example). Middleware parses; an unparseable value omits the goal's target year rather than defaulting it |
+| `status` | enum |  | `goals[].status` | `on_track`, `at_risk`, `off_track`. **The picklist does not use this vocabulary** — the 26 Aug example returns `in_progress`. Mapping is unresolved; see [status.md](/04-integrations/status/) |
 | `sort_order` | int |  | Middleware (computed) |  |
-| `as_of` | datetime |  | `eMoney Goal.asOf` → `SF Financial_Goal__c.As_Of__c` |  |
+| `as_of` | datetime |  | `goals[].as_of` | `null` in the 26 Aug example; falls back to the plan's `as_of` |
 
 ---
 
@@ -628,15 +753,15 @@ Roll-up for Expenses tab header and category donuts.
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
 | `id` | uuid | PK | Middleware |  |
-| `household_id` | uuid | FK | `SF Expense_Item__c.Account__c` (rollup) |  |
-| `category_type` | enum | Yes | `eMoney Expense.category` → `SF Expense_Item__c.Category_Type__c` | `essential`, `discretionary`, `goal_based` |
+| `household_id` | uuid | FK | `PartyExpense.PartyId` → `expenses[].household_id` |  |
+| `category_type` | enum | Yes | `expenses[].category_type` ← `PartyExpense.Type` | `essential`, `discretionary`, `goal_based`. **The picklist does not use this vocabulary** — the 26 Aug example returns `housing`. `PartyExpense.Type` is a spend category, not a planning classification; mapping is unresolved, see [status.md](/04-integrations/status/) |
 | `label` | string(80) | Yes | Middleware (computed) |  |
-| `annual_total` | decimal(19,4) | Yes | Middleware Σ `eMoney Expense.annualAmount` |  |
+| `annual_total` | decimal(19,4) | Yes | **Middleware (computed)** — Σ annualized `expenses[].amount` | `expenses[].annual_total` is a pending field serialized `null`, so the roll-up is computed from line items by annualizing `frequency`: `monthly` × 12, `annual` × 1, `one_time` excluded from a recurring annual total |
 | `monthly_average` | decimal(19,4) |  | Middleware (computed) | `annual_total / 12` |
 | `percent_of_total` | decimal(8,4) |  | Middleware (computed) |  |
-| `period_start` | date |  | `eMoney Expense.periodStart` (TBD) |  |
-| `period_end` | date |  | `eMoney Expense.periodEnd` (TBD) |  |
-| `as_of` | datetime |  | `eMoney Expense.asOf` (TBD) |  |
+| `period_start` | date |  | `expenses[].period_start` | **Pending metadata** — serialized `null` today |
+| `period_end` | date |  | `expenses[].period_end` | **Pending metadata** — serialized `null` today |
+| `as_of` | datetime |  | `expenses[].as_of` | **Pending metadata** — serialized `null` today; falls back to the plan's `as_of` |
 
 ---
 
@@ -647,17 +772,17 @@ Itemized expense list.
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
 | `id` | uuid | PK | Middleware |  |
-| `household_id` | uuid | FK | `SF Expense_Item__c.Account__c` |  |
-| `sf_expense_id` | string(18) | UK | `SF Expense_Item__c.Id` |  |
-| `name` | string(255) | Yes | `eMoney Expense.name` → `SF Expense_Item__c.Name` |  |
-| `category_type` | enum | Yes | `eMoney Expense.category` → `SF Expense_Item__c.Category_Type__c` | `essential`, `discretionary`, `goal_based` |
-| `subcategory` | string(80) |  | `eMoney Expense.subcategory` → `SF Expense_Item__c.Subcategory__c` |  |
-| `amount` | decimal(19,4) | Yes | `eMoney Expense.amount` → `SF Expense_Item__c.Amount__c` | Per occurrence or annual per source |
-| `frequency` | enum |  | `eMoney Expense.frequency` → `SF Expense_Item__c.Frequency__c` | `monthly`, `annual`, `one_time` |
-| `start_date` | date |  | `eMoney Expense.startDate` → `SF Expense_Item__c.Start_Date__c` |  |
-| `end_date` | date |  | `eMoney Expense.endDate` → `SF Expense_Item__c.End_Date__c` |  |
-| `is_active` | boolean | Yes | `eMoney Expense.isActive` → `SF Expense_Item__c.Is_Active__c` |  |
-| `as_of` | datetime |  | `eMoney Expense.asOf` → `SF Expense_Item__c.As_Of__c` |  |
+| `household_id` | uuid | FK | `PartyExpense.PartyId` → `expenses[].household_id` |  |
+| `sf_expense_id` | string(18) | UK | `PartyExpense.Id` → `expenses[].sf_expense_id` |  |
+| `name` | string(255) | Yes | `expenses[].name` ← `PartyExpense.Expense_Name__c` | **Pending metadata** — serialized `null` today. Without it an itemized list has no row labels, which is what blocks PL-06 itemized mode |
+| `category_type` | enum | Yes | `expenses[].category_type` ← `PartyExpense.Type` | See §4.3 — picklist vocabulary mismatch, unresolved |
+| `subcategory` | string(80) |  | `expenses[].subcategory` ← `PartyExpense.Subcategory__c` | **Pending metadata** — serialized `null` today |
+| `amount` | decimal(19,4) | Yes | `expenses[].amount` ← `PartyExpense.TotalAmount` | Per occurrence, interpreted against `frequency` |
+| `frequency` | enum |  | `expenses[].frequency` ← `PartyExpense.RecurrenceInterval` | `monthly`, `annual`, `one_time` (lower-snake-cased picklist) |
+| `start_date` | date |  | `expenses[].start_date` ← `PartyExpense.StartDateTime` |  |
+| `end_date` | date |  | `expenses[].end_date` ← `PartyExpense.EndDateTime` |  |
+| `is_active` | boolean | Yes | `expenses[].is_active` ← `PartyExpense.Status` | **Arrives as a lower-snake-cased picklist string**, not a boolean — `"active"` in the 26 Aug example. Middleware maps; an unrecognised status is treated as inactive and logged |
+| `as_of` | datetime |  | `expenses[].as_of` | **Pending metadata** — serialized `null` today |
 
 ---
 
@@ -666,6 +791,44 @@ Itemized expense list.
 eMoney account aggregation — bank, credit, held-away assets. Workshop 6: Planning → Accounts tab shows **client-linked** aggregation accounts only (connection admin + broken-link fix). Orion-managed accounts appear on Portfolio tab. Investment accounts linked via eMoney feed **planning_combined** allocation and net worth.
 
 Workshop 10 / ADR lock: Linking is **institution-first** (search + popular → auth → select accounts via WebView). Manual held-away entry is **Won't** for this delivery ([ADR-041](/01-constitution/constitution/#adr-041--manual-held-away-account-entry)). Nickname write-back is **Won't** ([ADR-042](/01-constitution/constitution/#adr-042--account-nickname-write-back)) — display nickname if present in SF. Institution name required on rows.
+
+> ### Requested of Callaway — not yet in the resource
+>
+> The 26 Aug `financial-accounts` design revision returns `portfolio` and `financialPlanning`
+> (`plan` + `expenses`) and nothing else: no linked-account array, no `Linked_Account__c` mapping, no
+> relink URL. The `Source` column below therefore records **what was asked for on 27 August**, as a
+> separate entity from `financialAccounts[]`, rather than a mapping that exists today.
+>
+> **This does not hold up E08.** `/planning/linked-accounts` ships contract-exact and fixture-backed;
+> the live path serves an empty list with an honest `dataAsOf` and populates when the array lands —
+> an adapter change, not a middleware redesign. What the absence does explain is why
+> `plan.total_assets` is currently the only eMoney asset figure available, and why it cannot be
+> decomposed ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns)).
+>
+> **Salesforce marks; middleware excludes**
+> ([ADR-061](/01-constitution/constitution/#adr-061--orion--emoney-de-duplication-is-enforced-in-salesforce)).
+> Rows here and rows in `portfolio.financialAccounts[]` are mutually exclusive in what the client is
+> shown, because rows inside that array are summed into the portfolio rollups and net worth, and a row
+> present in both is money the client is shown twice.
+>
+> Salesforce **matches** — it is the only party holding both unmasked numbers — and returns
+> `matched_financial_account_id` on the eMoney row. It does **not** drop the row: an upstream deletion
+> is indistinguishable from a household with no held-away accounts. Middleware excludes the marked row,
+> which is where Orion precedence and the ADR-060 net-worth composition are enforced.
+>
+> Middleware cannot infer the match. The **Orion** side is where an account number exists for us at
+> all, and our projection of it keeps only the masked form
+> ([ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits),
+> scoped to §3.4 `FinancialAccount` — *not* to this table, which carries no account number). On top of
+> that the two arrays use different id spaces (eMoney ids here, Salesforce record Ids there), so
+> comparing them directly is dead code.
+>
+> **A bare `isManaged` flag is not acted on** — it currently reads `true` on accounts whose custodian
+> is `"Outside Account"`, so excluding on it would hide real held-away accounts. Such rows are kept and
+> reported.
+>
+> **Note this table specifies no account-number field.** If the unmasked eMoney number does not reach
+> Salesforce, neither side can match — confirm with Callaway before relying on the marker.
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -686,6 +849,7 @@ Workshop 10 / ADR lock: Linking is **institution-first** (search + popular → a
 | `last_sync_error_code` | string(64) |  | `eMoney AggregatedAccount.errorCode` |  |
 | `last_sync_error_message` | string(512) |  | `eMoney AggregatedAccount.errorMessage` | Client-safe message |
 | `relink_url` | string(2048) |  | `SF Linked_Account__c.Relink_Url__c (TBD)` ← eMoney sync | WebView deep link for broken connections (**PL-09**); field name TBD with Callaway |
+| `matched_financial_account_id` | string(18) |  | Salesforce (computed) — **requested** | The `FinServ__FinancialAccount__c` this eMoney account was matched to, when Orion also manages it. The ADR-061 marker: present ⇒ middleware excludes the row from Planning (Orion wins). Absent ⇒ the account is genuinely client-linked |
 | `as_of` | datetime |  | `eMoney AggregatedAccount.asOf` → `SF Linked_Account__c.As_Of__c` |  |
 
 ---
@@ -747,11 +911,11 @@ Market commentary and firm content. V1: external blog/news feed normalized throu
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
 | `id` | uuid | PK | Middleware | |
-| `external_id` | string(64) | UK | Feed item `id` (RSS guid / Atom id / JSON Feed id) | Source system Id |
+| `external_id` | string(512) | UK | Feed item `id` (RSS guid / Atom id / JSON Feed id) | Source system Id. **Widened from 64 on 2026-08-24:** an RSS `guid` is commonly the post permalink, and all ten items on the live OnePoint feed are 73–128 characters — a 64-char column rejected every article the firm publishes. Note the consequence of permalink-as-id: a slug change reads as a new article |
 | `tag` | string(64) |  | Feed `tags[0]` | e.g. `Markets`, `Planning` |
 | `title` | string(255) | Yes | Feed `title` | |
-| `excerpt` | string(512) | Yes | Feed `summary` (or derived) | Card teaser |
-| `body_html` | text |  | Feed `contentHtml` | In-app detail when present |
+| `excerpt` | string(512) |  | Feed `summary` (or derived) | Card teaser. **Not required** — RSS carries no summary and derivation yields nothing usable on most live items; omitted rather than falling back to the title |
+| `body_html` | text |  | Feed `contentHtml` | In-app detail when present. **Not stored in V1 (2026-08-24):** no feed format this delivery adapts publishes an article body — RSS `content:encoded` is a teaser of roughly a hundred words, and one live item carries none — so the column was removed rather than left permanently null. The property is on neither the wire nor the mobile contract, absent on the wire, which is what makes IC-01 fall through to the WebView. A CMS or JSON Feed adapter with real bodies reinstates it, together with the `feed.md` §6 sanitisation requirement that only applies once something is rendered in-app |
 | `body_url` | string(2048) |  | Feed `url` | WebView target when no HTML body |
 | `author_name` | string(128) | Yes | Feed `authors[0].name` | |
 | `author_role` | enum |  | Feed `authors[0].role` | `investment_committee`, `planning`, `advisor`, `technology`, `cio`, `other` |
@@ -760,7 +924,7 @@ Market commentary and firm content. V1: external blog/news feed normalized throu
 | `audience` | enum |  | Feed `audience` | Stored; **ignored for V1 filtering** (`all`) |
 | `is_featured` | boolean |  | Feed `featured` | Optional Home boost |
 | `thumbnail_url` | string(2048) |  | Feed `imageUrl` | |
-| `status` | enum | Yes | Feed `status` | Only `published` served to mobile; `draft` / `archived` skipped |
+| `status` | enum | Yes | Feed `status`, or **synthesized** `published` for feed formats that carry no status | Only `published` served to mobile; `draft` / `archived` skipped. RSS has no status concept — a public feed contains published items by definition, and the adapter records that assumption. This is the one permitted synthesis; it invents no client-visible value |
 
 Mobile contract: [openapi.yaml](/05-specs/06-insights/05-contracts/openapi/). Salesforce is **not** the V1 content store (flag only).
 
@@ -771,6 +935,18 @@ Mobile contract: [openapi.yaml](/05-specs/06-insights/05-contracts/openapi/). Sa
 ### 7.1 `TeamMember`
 
 Advisory team member displayed to client.
+
+> **Membership does not come from `AccountTeamMember`.** Superseded by Callaway's advisor-location
+> plan and recorded in [05-my-team salesforce.md §2.1](/05-specs/05-my-team/05-contracts/salesforce/):
+> the team resolves through `Account.Related_Division__c` and the Public Group whose `Name` matches
+> `Division__c.Name` — primary advisor is `Related_Division__r.OwnerId`, the rest are active Users who
+> are **direct** members of that group. Nested groups are not followed; `Primary_Advisor_Relationship__c`
+> and `Secondary_Advisor_Relationship__c` are ruled out explicitly.
+>
+> The Division hangs off the **family** (Household record type). The resolution runs inside the Apex
+> behind `/services/apexrest/mobile/v1/team`; middleware consumes the resolved list and never runs
+> these queries. The `AccountTeamMember.*` names in the Source column below are the field names the
+> resource returns per member — they are **not** a statement about how membership is decided.
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -790,7 +966,7 @@ Advisory team member displayed to client.
 | `sort_order` | int | Yes | `SF AccountTeamMember.Sort_Order__c (TBD)` | Home shows first 3 |
 | `is_client_facing` | boolean | Yes | `SF AccountTeamMember.Mobile_Client_Facing__c (TBD)` | Explicit mobile include; default true for known client-facing roles |
 | `scheduling_enabled` | boolean |  | `SF AccountTeamMember.Mobile_Scheduling_Enabled__c (TBD)` | Member-level gate for Schedule (AND household `team_scheduling`) |
-| `is_active` | boolean | Yes | `SF User.IsActive` |  |
+| ~~`is_active`~~ | — | — | — | **Not projected.** `User.IsActive` is enforced inside the Callaway resource (confirmed 2026-08-11), so only active members are ever returned and there is nothing for middleware to store or filter on. A departed member disappears from the payload rather than arriving flagged inactive — see [05-my-team salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/) §2.2 |
 
 ---
 
@@ -851,7 +1027,7 @@ Denormalized badge counts for `/home` and bell icon.
 |---|---|:---:|---|---|
 | `client_user_id` | uuid | PK, FK | `ClientUser.id` |  |
 | `total_open_count` | int | Yes | Middleware Σ `Alert.status=open` | Bell badge |
-| `pending_signature_count` | int | Yes | Middleware Σ `Vault Document.requiresSignature` |  |
+| ~~`pending_signature_count`~~ | — | — | — | **Not served.** [E10's OpenAPI](/05-specs/10-alerts/05-contracts/openapi/) never declared it and [AR-04](/05-specs/10-alerts/02-specify/) is Won't, so it could only ever have been a permanent zero — a count of a list the client cannot reach. Returns with in-app signing ([DOC-08](/05-specs/09-documents/02-specify/)) |
 | `broken_linked_account_count` | int | Yes | Middleware Σ `LinkedExternalAccount.connection_status=broken` |  |
 | `profile_attention_count` | int |  | Middleware (computed) | V2 |
 | `computed_at` | datetime | Yes | Middleware |  |
@@ -906,7 +1082,7 @@ Maps from `Orion ProductCategory.Name` → middleware enum.
 |---|---|
 | `document_signature_pending` | `Vault Document.requiresSignature` \| `DocuSign Envelope.status` |
 | `linked_account_broken` | `eMoney AggregatedAccount.connectionStatus=broken` → `SF Linked_Account__c` |
-| `missing_required_field` | `SF Account` (Person Account) required field gaps — phone, address, birthdate |
+| `missing_required_field` | `SF Account` (Person Account) required field gaps — phone, address |
 | `profile_proposal_decided` | `SF Mobile_Profile_Proposal__c` staff decision event |
 | `document_uploaded` | `Vault Document.uploadedAt` (recent) — not in Must AR set |
 | `planning_update` | `eMoney Plan.asOf` (changed) — Should ([AR-10](/05-specs/10-alerts/02-specify/#ar-10--see-a-planning-update-notice)) |
@@ -966,10 +1142,12 @@ Denormalized JSON cache for complex SF payloads (e.g. holdings array, performanc
 
 | From | To | Cardinality | Join key | Notes |
 |---|---|:---:|---|---|
-| `ClientAccount` | `ClientUser` | 1:N | `client_account_id` | Person Accounts via `Account.ParentId` |
+| `ClientAccount` | `ClientUser` | 1:N | `client_account_id` | Person Accounts via `Account.Primary_Account__pc` |
 | `ClientAccount` | `Household` | 1:N | `client_account_id` | Orion child Accounts via `ParentId` |
-| `ClientAccount` | `TeamMember` | 1:N | `client_account_id` | `AccountTeamMember` on parent |
+| `ClientAccount` | `TeamMember` | 1:N | `client_account_id` | Resolved by Callaway from the parent's Related Division — not `AccountTeamMember` |
 | `ClientUser` | `ClientInvite` | 1:0..1 | `sf_person_account_id` | Provisioning audit |
+| `ClientUser` | `ClientLink` | 1:N | `client_user_id` | §1.5 — at most one live token per `purpose`; minting a new one revokes the previous |
+| `ClientInvite` | `ClientLink` | 1:0..1 | `invite_id` | Invite tokens only; null for `purpose = reset` |
 | `ClientUser` | `Household` | N:M | `household_ids` / `active_household_id` | All children under parent; **UX TBD** |
 | `Household` | `HouseholdFeatureFlags` | 1:1 | `household_id` | Per Orion child household |
 | `Household` | `FinancialAccount` | 1:N | `household_id` | `FinServ__FinancialAccount__c.FinServ__Household__c` → child `Account` |
@@ -995,6 +1173,16 @@ Denormalized JSON cache for complex SF payloads (e.g. holdings array, performanc
 
 Composite payloads returned by middleware — not separate tables but documented for alignment.
 
+> **Casing.** Field names in this section are written in the `snake_case` this document uses for every
+> entity, so a DTO field and the column behind it read the same. **The wire is `camelCase`**: every
+> `05-contracts/openapi.yaml` fragment serialises `net_worth` as `netWorth`, `action_required` as
+> `actionRequired`, `notification_summary` as `notificationSummary`. Serialisation is ASP.NET Core's
+> web default; no naming policy is configured, and none should be added without changing this note.
+> **`GET /home` has no OpenAPI fragment** — E04 is a composite pack and ships none — so for §12.2 this
+> table plus this rule *are* the wire contract. For every other DTO here the pack's own fragment is
+> authoritative for the name a client sees, and this table for what the field is and where it comes
+> from. Where a specify quotes a wire field, it uses the camelCase spelling.
+
 ### 12.1 `GET /me`
 
 | Field | Type | Source entities |
@@ -1018,6 +1206,18 @@ Composite payloads returned by middleware — not separate tables but documented
 | `insights_preview` | `InsightArticle[]` | §6.1 (max 2) |
 | `team_preview` | `TeamMember[]` | §7.1 (max 3) |
 | `notification_summary` | `NotificationSummary` | §8.2 |
+| `data_as_of` | timestamp | Freshness of the composite; omitted until there is one |
+
+**Omission is the mechanism.** Every field on this composite is omitted when it has no value — never
+sent as null, an empty array, or a zero. A zero count is a statement about a domain, and the domains
+that would make that statement are not all built yet. As of 2026-08-27 the response carries
+`greeting_name`, `team_preview`, `insights_preview`, `notification_summary` and `data_as_of`;
+`net_worth`, `portfolio_allocation`, `planning_allocation` and `action_required` are specified here and
+land with E07, E08 and E10.
+
+A client tells the two kinds of absence apart using the flags it already holds: **flag off** means the
+section is not for this household and stays hidden; **flag on but field absent** means the owning pack
+has not landed, which is the placeholder case ([E04 §3](/05-specs/04-home/01-overview/)).
 
 ### 12.3 `GET /portfolio/accounts/{id}`
 
@@ -1044,7 +1244,7 @@ Composite payloads returned by middleware — not separate tables but documented
 
 | Middleware entity | Salesforce object (working) | Notes |
 |---|---|---|
-| `ClientAccount` | `Account` (parent) | Parent CRM wrapper; children via `Account.ParentId` — §1.1 |
+| `ClientAccount` | `Account` (parent) | Parent CRM wrapper; Orion children via `Account.ParentId`, Person Accounts via `Account.Primary_Account__pc` — §1.1 |
 | `Household` | `Account` (child / **Client Entity** RT) | `ParentId` → parent; `IsPersonAccount = false`; `OASP_FSC__Category__c` = `Household` — §3.1 |
 | `ClientUser` | `Account` (Person Account) + IdP | `IsPersonAccount = true`; standard Person Account fields + FSC `FinServ__*` (`__c` on Account, `__pc` from Contact) — §1.2; write-back `Okta_User_Id__c` → `idp_subject` — §13.3 |
 | `Mobile_Profile_Proposal__c` | `Mobile_Profile_Proposal__c` | Profile edit proposals — §1.3a · [E02](/05-specs/02-users/05-contracts/salesforce/) |
@@ -1090,27 +1290,28 @@ Observed SF mapping:
 | Allocation donut (portfolio) | SF Orion/OASP rollups | `portfolio_orion` scope; unavailable if missing |
 | Allocation donut (planning) | SF eMoney allocation facts + Orion AUM inputs | `planning_combined` scope; never marry taxonomies |
 
-Field audit (Callaway): Confirm parent/child record types, `ParentId` usage, and which objects lookup to parent vs child Account.
+Field audit (Callaway): Confirm parent/child record types and which objects lookup to parent vs child Account. `ParentId` usage is settled — Client Entity → parent only ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).
 
 Gap analysis (Neopix): Prototype → SF gap spreadsheet per **child** household Account.
 
 ---
 
-### 13.3 Identity provider (implementation: Okta)
+### 13.3 Identity provider (implementation: Auth0)
 
-> Canonical model uses IdP-neutral names (`idp_subject`, `IdP OIDC *` sources on `ClientUser`). This table maps to Okta — the chosen V1 provider. Middleware implements an IdP adapter; mobile uses OIDC (authorization code + PKCE). JWT validation uses standard `id_token` claims (`sub`, `iss`, `aud`, `email`).
+> Canonical model uses IdP-neutral names (`idp_subject`, `IdP OIDC *` sources on `ClientUser`). This table maps to Auth0 — the chosen V1 provider. Middleware implements an IdP adapter; mobile uses OIDC (authorization code + PKCE). JWT validation uses standard `id_token` claims (`sub`, `iss`, `aud`, `email`).
 
-| Canonical field / source | Okta (this delivery) |
+| Canonical field / source | Auth0 (this delivery) |
 |---|---|
 | `ClientUser.idp_subject` | `id_token.sub` / `User.id` |
-| `ClientUser` portal role | Derived in middleware: `client` if `sub` maps to invited `ClientUser`; `admin` if Okta admin group / `onepoint_portal_role=admin` ([okta.md §6](/04-integrations/okta/#6-claims--role-model)) |
-| `ClientUser.status` | Portal status from SF write-back / MW — not raw Okta `User.status` alone |
-| `mfa_enrolled` (optional read) | Okta factors if present; **does not gate** login this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
+| `ClientUser` portal role | Derived in middleware: `client` if `sub` maps to invited `ClientUser`; `admin` if Auth0 admin group / `onepoint_portal_role=admin` ([auth0.md §6](/04-integrations/auth0/#6-claims--role-model)) |
+| `ClientUser.status` | Portal status from SF write-back / MW — not raw Auth0 `User.status` alone |
+| `mfa_enrolled` (optional read) | Auth0 factors if present; **does not gate** login this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
 | `ClientInvite.idp_subject` | `User.id` after create |
-| `ClientInvite.idp_invite_ref` | Okta invite/activation id when returned; else `idp_subject` + invite-sent timestamp |
-| `AdminImpersonationSession.admin_idp_subject` | Admin `id_token.sub` (impersonation authorized in middleware — not an Okta act-as claim) |
+| `ClientInvite.idp_invite_ref` | `idp_subject` + invite-sent timestamp. No Auth0 invitation or activation transaction is created at invite time ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)) |
+| `AdminImpersonationSession.admin_idp_subject` | Admin `id_token.sub` (impersonation authorized in middleware — not an Auth0 act-as claim) |
 | SF write-back | `Account.Okta_User_Id__c` → `ClientUser.idp_subject` (no separate `IdP_Subject__c`) |
-| Provisioning (`POST /invites`) | Okta Users API + invite email |
+| Provisioning (`POST /invites`) | Auth0 Users API — **create only, no mail**. Auth0's own activation / welcome / reset notifications stay off for the client connection; Salesforce sends both client-facing messages ([ADR-048](/01-constitution/constitution/#adr-048--invitation-and-system-email-delivered-by-salesforce)) |
+| Set-password ticket | Minted at **redemption** (`POST /links/redeem`), never at invite time ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)). What Salesforce merges is the middleware token (§1.5), which carries no provider material |
 
 ---
 

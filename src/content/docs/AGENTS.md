@@ -25,6 +25,19 @@ Read this file before editing product behaviour or implementing from specs. Part
 
 Workshop notes and other research are external resources (source trail only). Do not treat them as higher priority than Accepted ADRs.
 
+**Rank does not outrank a dated supersession.** Where a lower-ranked document records that it supersedes
+a higher-ranked one — naming what it replaces and the date — the supersession wins until the higher
+document is updated. Rank breaks ties between documents that disagree; it does not resurrect a statement
+the project has already replaced. Three entries were stale under the plain reading on 2026-09-14:
+`data-model.md` §7.1 and `05-my-team/02-specify.md` (team membership, superseded by that pack's
+`salesforce.md` §2.1) and `data-model.md` §8.2 (`pending_signature_count`, never declared in E10's
+OpenAPI); read by rank alone, each made correct code look wrong.
+
+A supersession is only load-bearing if it is **written down in the superseding document, with a date and
+the name of what it replaces**. Superseding in a contract without that line is not a supersession — it is
+a contradiction, and the higher rank stands. Fix the higher document in the same change wherever you can;
+this clause is what governs the window before that lands, not a licence to leave it open.
+
 If the product story changes, update the PRD and any affected ADRs / specifies together.
 
 ---
@@ -32,8 +45,8 @@ If the product story changes, update the PRD and any affected ADRs / specifies t
 ## Hard constraints (do not violate)
 
 1. Mobile → middleware only — no direct Salesforce, Orion, or eMoney API from the app ([ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane)).  
-2. No live Orion Connect in Neopix runtime ([ADR-003](/01-constitution/constitution/#adr-003--no-orion-connect-api-in-neopix-scope)).  
-3. Tier B / Tier C out of Neopix V1 SOW — planning via eMoney→SF + WebView link; holdings via SF Tier A ([ADR-024](/01-constitution/constitution/#adr-024--holdings--orion-performance-source), [ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)).  
+2. **Orion runs in batch, never on the request path** — a scheduled worker may call the Orion API; a mobile request may never trigger one ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data), superseding [ADR-003](/01-constitution/constitution/#adr-003--no-orion-connect-api-in-neopix-scope)).  
+3. **Tier C in, Tier B out.** Holdings and account performance come from the Orion API; everything else portfolio-adjacent comes from Salesforce, and planning stays eMoney→SF + WebView link — no direct eMoney client ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data), [ADR-024](/01-constitution/constitution/#adr-024--holdings--orion-performance-source), [ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). Match Orion records on the Orion ID, **never on the masked account number** ([ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits)).  
 4. Never invent financial data — missing holdings/performance/allocation → empty list or `unavailable`.  
 5. Dual allocation taxonomies — never marry Orion and eMoney classes ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)).  
 6. Recompute net worth in middleware — do not trust eMoney display totals ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)).  
@@ -59,7 +72,8 @@ If the product story changes, update the PRD and any affected ADRs / specifies t
 ## What not to generate from this bundle
 
 - Sprint plans, Jira dumps, or GWT suites as discovery artifacts  
-- Direct Orion Connect or Tier B eMoney API clients “just for the demo”  
+- Request-path Orion calls, or a Tier B eMoney API client, “just for the demo”  
+- Orion-sourced figures served to a client before shadow ingest has been compared against Salesforce ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data))  
 - Consolidated root OpenAPI under discovery unless asked  
 - Treating [tech-spec-proposal.md](/06-engineering/tech-spec-proposal/) as behaviour or decision SoT  
 - Pinning Azure SKUs or cost tables as client-approved before stack lock  
