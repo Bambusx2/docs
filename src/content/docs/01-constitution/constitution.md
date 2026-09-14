@@ -683,7 +683,7 @@ Decision — For this delivery, **holdings and account performance come from Sal
 
 Consequences — [07-portfolio/05-contracts/salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/); [ADR-037](#adr-037--holdings-storage-schema).
 
-**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** “Salesforce (Tier A) **only**” no longer holds: holdings and account performance are pulled from the Orion API on a daily schedule. The record volume is the reason they were thin in Salesforce in the first place — *“when you start pulling in holdings and transactions, it’s such a large quantity of records that the API in the Salesforce is too slow”* (Brandon Gage, 25 Aug). Two clauses survive intact and still bind: **missing rows render `unavailable` or an empty list — do not invent holdings**, and tax-lot drill-down (P-08) remains Won’t under [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio). Performance is the one figure whose Orion availability is unverified; if Orion does not serve it, it stays Salesforce-sourced.
+**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** “Salesforce (Tier A) **only**” no longer holds: holdings and account performance are pulled from the Orion API on a daily schedule. The record volume is the reason they were thin in Salesforce in the first place — *“when you start pulling in holdings and transactions, it’s such a large quantity of records that the API in the Salesforce is too slow”* (Salesforce, 25 Aug). Two clauses survive intact and still bind: **missing rows render `unavailable` or an empty list — do not invent holdings**, and tax-lot drill-down (P-08) remains Won’t under [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio). Performance is the one figure whose Orion availability is unverified; if Orion does not serve it, it stays Salesforce-sourced.
 
 ---
 
@@ -706,7 +706,7 @@ Decision — **Tier B (direct eMoney API reads) and Tier C (Orion holdings stagi
 
 Consequences — Do not implement Tier B/C without CO. [ADR-023](#adr-023--neopix-sow-vs-client-integration-boundary); [ADR-020](#adr-020--emoney-contract-signed-tier-b-candidate).
 
-**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** **Tier C is now in the SOW** — through exactly the change order this ADR required, scoped at 120 hours over three weeks against a 13 September target. **Tier B is unchanged and stays out.** eMoney planning data continues to arrive through Salesforce and the volume never justified a direct path — *“we’re talking like one one-hundredth of the amount of data”* (Brandon Gage, 25 Aug). This opens one direct integration, not two.
+**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** **Tier C is now in the SOW** — through exactly the change order this ADR required, scoped at 120 hours over three weeks against a 13 September target. **Tier B is unchanged and stays out.** eMoney planning data continues to arrive through Salesforce and the volume never justified a direct path — *“we’re talking like one one-hundredth of the amount of data”* (Salesforce, 25 Aug). This opens one direct integration, not two.
 
 ---
 
@@ -1780,7 +1780,7 @@ Decision — **SF → MW moves to a change log. MW → SF stays a push.**
 
 **Amended 2026-09-01.** This ADR was written on 2026-08-27 saying *both* directions move to a log,
 with Salesforce pulling ours periodically. That half was never agreed with the party who would have
-had to build the puller, and it was contradicted before the ADR existed. Evan Matthews, 2026-07-29:
+had to build the puller, and it was contradicted before the ADR existed. Salesforce, 2026-07-29:
 *"obviously I'll still build a Rest Resource endpoint to POST to for updates coming from the
 middleware layer"*; and again on 2026-08-14, *"this will be the middleware collecting client update
 info, then calling the Salesforce REST api to generate a Task record."* Callaway's design has always
@@ -2136,15 +2136,15 @@ Consequences — Corrects [data-model.md](/03-data/data-model/) §0.1 and §1.2 
 | Tags | scope, orion, portfolio, data |
 
 
-Context — [ADR-003](#adr-003--no-orion-connect-api-in-neopix-scope), [ADR-024](#adr-024--holdings--orion-performance-source) and [ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow) lock portfolio to Salesforce Tier A and name a change order as the only way out. Brandon Gage opened that change order on 19 August: *“I want to talk about Orion data and using the API to get it, I think we need to estimate the effort and ask the client for $ to make it happen.”*
+Context — [ADR-003](#adr-003--no-orion-connect-api-in-neopix-scope), [ADR-024](#adr-024--holdings--orion-performance-source) and [ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow) lock portfolio to Salesforce Tier A and name a change order as the only way out. Salesforce opened that change order on 19 August: *“I want to talk about Orion data and using the API to get it, I think we need to estimate the effort and ask the client for $ to make it happen.”*
 
-Two findings settled the shape. **Orion's own documentation, read 20 August, put the data on standard endpoints** — `/Portfolio/Assets`, `/Portfolio/Transactions`, `/Reporting/Extracts/UnrealizedTaxLots` — not on custom Data Queries. That was the order-of-magnitude cost question and it resolved in our favour. And the 25 August sync established why Salesforce cannot simply be made to carry the volume: *“when you start pulling in holdings and transactions, it's such a large quantity of records that the API in the Salesforce is too slow”* (Brandon Gage).
+Two findings settled the shape. **Orion's own documentation, read 20 August, put the data on standard endpoints** — `/Portfolio/Assets`, `/Portfolio/Transactions`, `/Reporting/Extracts/UnrealizedTaxLots` — not on custom Data Queries. That was the order-of-magnitude cost question and it resolved in our favour. And the 25 August sync established why Salesforce cannot simply be made to carry the volume: *“when you start pulling in holdings and transactions, it's such a large quantity of records that the API in the Salesforce is too slow”* (Salesforce).
 
 Decision — **Salesforce remains the base. Middleware pulls from the Orion API only what Salesforce does not carry.** Marko Dinić stated the shape and it was agreed in the room: *“we use the data that we already have in Salesforce, and we just pull in the data from Orion that is missing in Salesforce.”*
 
 1. **Batch, never request-path.** Orion publishes no push for portfolio data — the webhooks guide is explicit that webhooks carry notifications and alerts only, with account and position events on the roadmap. Freshness therefore equals our polling schedule whichever architecture we choose, which makes a daily chunked pull the vendor's own documented pattern and a live per-request call an argument against it. **This is the clause that replaces ADR-003:** middleware may hold Orion credentials and call Orion from a scheduled worker — never inside a mobile request.
 2. **Join on identifiers, never on the masked account number.** The Orion ID is stored in Salesforce on the client record and is exposed on Callaway's `/mobile/v1` custom endpoint, so matching an Orion record to our entity is a lookup on an external id we already hold ([ADR-063](#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)). [ADR-059](#adr-059--account-numbers-are-masked-to-three-digits) cut the mask to three digits and its own note warns this weakens cross-source matching. Where the account-level Orion ID is absent, fall back to the under-management flag [ADR-011](#adr-011--orion-wins-on-duplicate-account-numbers) already prefers — not to the masked value.
-3. **eMoney does not move.** Planning data continues to arrive through Salesforce; the volume never justified a direct path — *“we're talking like one one-hundredth of the amount of data”* (Brandon Gage). [ADR-009](#adr-009--portfolio-orion-only-planning-emoney-only)'s domain split is untouched. This ADR opens **one** direct integration, not two.
+3. **eMoney does not move.** Planning data continues to arrive through Salesforce; the volume never justified a direct path — *“we're talking like one one-hundredth of the amount of data”* (Salesforce). [ADR-009](#adr-009--portfolio-orion-only-planning-emoney-only)'s domain split is untouched. This ADR opens **one** direct integration, not two.
 4. **Won't stays Won't.** P-08 tax lots, P-09 transactions and P-10 performance-vs-benchmarks remain out of this delivery. The endpoints existing does not put the surfaces in scope — that needs [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio) superseded and a change order of its own.
 
 **Ingest lands shadow-first.** Pull daily, store, and compare against the Salesforce values without serving anything. No UI change and no client impact, and the precedence rule between the two sources gets written from observed divergence rather than argued. If they agree, the decision is trivial; if they diverge, we find out before a client does.
