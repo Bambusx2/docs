@@ -44,6 +44,8 @@ No Positions provider, no PerformanceProvider, no middleware computation from ex
 
 Field-level maps: [data-model.md §3](/03-data/data-model/). Prefer Callaway sandbox export names over docs when they differ.
 
+**`portfolio.dataSource`** (string, on the `/financial-accounts` portfolio section; live in the sandbox since 2026-11, today `"Orion"`). The middleware shows it as the **Source** of the household summary (**P-01**, Home **P-07**) and of Salesforce's `householdNetWorth`, as sent: Callaway can change the wording without a middleware release. Absent or blank → the middleware's configured default (`Orion`) and a Warning in its log. Figures the middleware pulls from the Orion API itself are always labelled `Orion` and do not read this field. Rules: [../02-specify.md Source and As of](/05-specs/07-portfolio/02-specify/#source-and-as-of).
+
 ---
 
 ## 3. Visibility & dedupe rules (middleware)

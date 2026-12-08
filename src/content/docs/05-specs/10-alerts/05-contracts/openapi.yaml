@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: OnePoint Alerts API
-  version: 1.0.2
+  version: 1.1.0
   description: |
     Action Required alerts and notification badge for the authenticated client.
     Alerts are middleware-computed from synced upstream data.
+
+    1.1.0 (recorded 2026-12-04; built 2026-09-15 to 2026-10-30, ADR-065): two arrival
+    types, `insight_published` (AR-15) and `document_uploaded` (AR-16), and the
+    `insight` entity type. `document_uploaded` is one row per document since
+    2026-10-27. Home's `actionRequired` carries the action types only since
+    2026-10-30. Additive: no existing field or value changed meaning.
 
     Nothing here is stored (ADR-036 — virtual compute at read time). Every field below
     is derived on each read from state the domain packs already hold; the only state
@@ -24,6 +30,9 @@ paths:
       description: |
         AR-02. Returns open alerts for the authenticated client household.
         Same item set as Home actionRequired and bell badge count.
+        Amended 2026-10-30 (ADR-065): same set as the bell badge. Home `actionRequired`
+        is the action-type subset of it — the arrival types `insight_published` and
+        `document_uploaded` are served here only (computation.md §4.1).
 
         Recomputed on every call. There is no cache to invalidate, which is how AR-08
         (resolve) and AR-09 (refresh after sync) are satisfied without a mechanism of
@@ -72,6 +81,17 @@ paths:
         contradicted AR-07 in `02-specify.md` — a Must type whose own story names
         dismissal. `02-specify.md` wins on behaviour (AGENTS.md precedence) and the rule
         is now stated per type rather than per MoSCoW tag. See CHANGELOG 1.0.2.
+
+        **Added 2026-09-15 (ADR-065).** `insight_published` and `document_uploaded` are
+        dismissible too; nothing upstream ever clears them. Dismissing
+        `insight_published` moves `ClientUser.insights_seen_at` to the row's
+        `createdAt`. Dismissing `document_uploaded` writes, since 2026-10-27, the same
+        per-person seen record that `POST /api/v1/documents/{documentId}/seen` writes,
+        for that one document (computation.md §2.2, §5.1).
+
+        **Recorded 2026-12-04:** an impersonated session cannot dismiss a client's
+        alert and gets `403` `alert_dismiss_impersonated`. Middleware has answered
+        this since the route was built; the contract did not declare it.
       security:
         - bearerAuth: []
       parameters:
@@ -89,6 +109,14 @@ paths:
           description: Alert dismissed.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: |
+            Recorded 2026-12-04. The session is an impersonation (AD-03); an advisor
+            cannot dismiss a client's alert. Code `alert_dismiss_impersonated`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -153,11 +181,18 @@ components:
         middleware reads carries no `asOf`, so there is nothing to compare and the
         trigger needs a new source from discovery. Clients should tolerate its absence
         rather than treat it as built.
+
+        Added in 1.1.0 (ADR-065, built 2026-09-15): `insight_published` (AR-15) and
+        `document_uploaded` (AR-16), the arrival types. They are on `GET /api/v1/alerts`
+        and in the badge, and since 2026-10-30 not in Home `actionRequired`. A client
+        should tolerate a type it does not know rather than fail the list.
       enum:
         - linked_account_broken
         - missing_required_field
         - profile_proposal_decided
         - planning_update
+        - insight_published
+        - document_uploaded
     AlertSeverity:
       type: string
       enum: [info, warning, critical]
@@ -166,6 +201,7 @@ components:
         `linked_account_broken` is `warning`, `missing_required_field` and
         `profile_proposal_decided` are `info`. `critical` is reserved and unused —
         no V1 type is a condition a client must act on within a day.
+        Added 2026-09-15: `insight_published` and `document_uploaded` are `info`.
     Alert:
       type: object
       required:
@@ -224,7 +260,7 @@ components:
           maxLength: 64
           description: |
             Per type, from 02-specify.md: **Relink** (AR-05), **Update** (AR-06),
-            **View** (AR-07).
+            **View** (AR-07). Added 2026-09-15: **Read** (AR-15), **View** (AR-16).
         actionDeepLink:
           type: string
           maxLength: 2048
@@ -242,16 +278,19 @@ components:
             | `linked_account_broken` | `onepoint://planning/linked-accounts?accountId={relatedEntityId}` |
             | `missing_required_field` | `onepoint://profile/missing-fields?field={relatedEntityId}` |
             | `profile_proposal_decided` | `onepoint://profile/proposals/{relatedEntityId}` |
+            | `insight_published` *(added 2026-09-15)* | `onepoint://insights` |
+            | `document_uploaded` *(added 2026-09-15)* | `onepoint://documents`; *since 2026-10-27* `onepoint://documents/{relatedEntityId}` |
 
             Agreeing a different syntax is a change to this table and to one constant in
             middleware. Until then a client may prefer to route on `alertType` plus
             `relatedEntityId` and ignore this field, which AR-03's own table supports.
         relatedEntityType:
           type: string
-          enum: [document, linked_account, profile, planning]
+          enum: [document, linked_account, profile, planning, insight]
           description: |
             Emitted this delivery: `linked_account` (AR-05) and `profile` (AR-06, AR-07).
             `document` belongs to the V2 signature type; `planning` to AR-10.
+            Added 2026-09-15 (ADR-065): `insight` (AR-15) and `document` (AR-16).
         relatedEntityId:
           type: string
           maxLength: 255
@@ -268,6 +307,8 @@ components:
             | `linked_account_broken` | The eMoney external id of the linked account, a string. **Not** the `id` on E08's `LinkedAccount` — that is a per-sync surrogate, minted fresh on every projection pass, so an alert keyed on it would change id every night. The eMoney id is the stable identity. |
             | `missing_required_field` | The logical required-field name, e.g. `phone`, `address.postalCode`. From `Profile:RequiredFields` configuration, and never shown to a client as copy. |
             | `profile_proposal_decided` | The proposal id — middleware's own `ProfileProposal.Id`, and the same id `GET /api/v1/profile/proposals` returns. A UUID, as it happens. |
+            | `insight_published` *(added 2026-09-15)* | Omitted. One row per client; its `id` is derived with no entity key, so a dismissed row that returns keeps its `id`. |
+            | `document_uploaded` *(added 2026-09-15)* | Omitted until 2026-10-27; since then the document's `id`, as `GET /api/v1/documents` returns it. |
 
             E08's `LinkedAccount` does not expose the eMoney external id on the wire
             today, so a client cannot yet match this value against a row in
@@ -283,6 +324,8 @@ components:
             key (computation.md §4), and the clock would make every alert equally new on
             every read. Falls back to the read's own `computedAt` only where the source
             carries no stamp at all.
+            Added 2026-09-15: `insight_published` — the publish time of the newest unseen
+            article; `document_uploaded` — the document's `uploadedAt`.
     AlertListResponse:
       type: object
       required: [alerts, notificationSummary]
@@ -313,6 +356,8 @@ components:
           description: |
             NFR-02 — the number of alerts in the returned set. Zero is a real answer and
             the one AR-01 hides the badge on; it is never omitted.
+            Amended 2026-10-30: on `GET /api/v1/home` too it counts the full set, arrivals
+            included, while `actionRequired` there carries the action types only.
         brokenLinkedAccountCount:
           type: integer
           minimum: 0

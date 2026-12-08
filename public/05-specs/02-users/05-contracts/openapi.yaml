@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OnePoint Identity API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Middleware contracts for OnePoint Users and Identity. Client endpoints use an
     Auth0-issued JWT. Salesforce-to-middleware actions accept either the
@@ -9,10 +9,11 @@ info:
     Authentication failures MUST use an opaque message and must not disclose
     whether a user, account, invitation, or portal mapping exists.
 
-    Two routes are unauthenticated by necessity — `POST /api/v1/links/redeem` and
-    `POST /api/v1/auth/request-reset`. At both points the client has no session, which
-    is the whole reason the route exists. Each answers identically whatever it is
-    given, so neither can be used to discover whether an invitation, a reset request,
+    Three routes are unauthenticated by necessity — `POST /api/v1/links/redeem`,
+    `POST /api/v1/links/complete` and `POST /api/v1/auth/request-reset`. At each point
+    the client has no session, which is the whole reason the route exists. None
+    distinguishes an unknown, revoked or spent token or an unknown account in what it
+    answers, so none can be used to discover whether an invitation, a reset request,
     or an account exists (NFR-07).
 
     Salesforce sends every client-facing message — invitation and password reset alike
@@ -229,14 +230,20 @@ paths:
   /api/v1/links/redeem:
     post:
       tags: [Client]
-      summary: Exchange an invitation or reset token for a set-password URL
+      summary: Validate an invitation or reset token before the client sets a password
       description: |
         C-01 / ADR-052. The client opens `https://{mobile-host}/invite/{token}` or
         `.../reset/{token}`, presses Continue, and the app posts the token here.
-        Middleware validates it and mints a **freshly created** identity-provider
-        set-password link at that moment. The token itself is not a provider credential
-        and bears no cryptographic relationship to one — it names an invitation or a
-        reset request and authorises nothing until it is exchanged here.
+        Amended 2026-11-18: the links are `.../invite/#{token}` and
+        `.../reset/#{token}`; the app reads the token from the fragment.
+        Middleware validates it and answers with the client's identity username and the
+        redemption window. The app then asks the client for a password and posts it,
+        with the same token, to `POST /api/v1/links/complete`. The token itself is not a
+        provider credential and bears no cryptographic relationship to one — it names an
+        invitation or a reset request.
+
+        For a `reset` token, every refresh token the client holds is revoked here, on
+        every redemption inside the window (C-26).
 
         Named `/links/redeem` rather than `/invites/redeem` because the same mechanism
         serves both messages. Two routes would mean two sets of revocation rules, and
@@ -271,7 +278,8 @@ paths:
       responses:
         '200':
           description: |
-            A provider set-password URL, valid for the short time the client needs it.
+            The token is valid. The identity username, and how long the client has to
+            complete.
           content:
             application/json:
               schema:
@@ -287,6 +295,92 @@ paths:
               example:
                 code: link_invalid
                 message: This invitation is no longer valid.
+  /api/v1/links/complete:
+    post:
+      tags: [Client]
+      summary: Set the client's password with a redeemed invitation or reset token
+      description: |
+        C-01 / C-04 / A-05. The second half of activation and reset. The app posts the
+        token it redeemed together with the password the client chose, and middleware
+        sets that password on the client's identity user.
+
+        **The password is handled as a secret in transit.** It is never stored, never
+        logged, never written to any Salesforce record and never echoed in a response.
+        The identity provider's own wording for a refusal is not passed on or logged
+        either; middleware answers with one of its own codes (NFR-04).
+
+        **Completion requires redemption.** The token must have been redeemed within the
+        last `expiresIn` seconds; one that never was answers `link_invalid`. Every other
+        rule is redemption's: one failure shape for malformed, unknown, revoked, spent and
+        disabled-or-removed (NFR-07), the per-token attempt ceiling shared with
+        `/links/redeem`, and the per-source rate limit.
+
+        **The token is claimed before the password is set**, so two concurrent calls with
+        one token set at most one password. For a `reset` token, every refresh token is
+        revoked again immediately before the password is set (C-26); if that fails the
+        password is not set, the claim is released and the answer is `503`.
+
+        **A refused password does not spend the token.** Password policy is the identity
+        provider's; middleware checks only that a password is present. Two refusals are
+        told apart, because the client needs different advice for each:
+
+        - `password_reused` — the provider refused it as a password this client has used
+          before. Recognised only from the provider's documented repeated-password reason
+          (salesforce.md §5.2).
+        - `password_policy` — any other policy refusal, including one whose reason is
+          missing or not recognised.
+
+        After either, the client may try again from the same link while the redemption
+        window lasts.
+
+        Unauthenticated by necessity, and no security scheme applies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkCompleteRequest'
+      responses:
+        '204':
+          description: |
+            The password is set and the token is spent. The client signs in with it (C-02);
+            the first successful authentication activates an invited client as before.
+        '400':
+          description: |
+            `link_invalid` — the token cannot be used, with the same message whatever the
+            reason. `password_reused` and `password_policy` — the password was refused;
+            the token is still live.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                linkInvalid:
+                  value:
+                    code: link_invalid
+                    message: This invitation is no longer valid.
+                passwordReused:
+                  value:
+                    code: password_reused
+                    message: You've used this password before. Choose a different password.
+                passwordPolicy:
+                  value:
+                    code: password_policy
+                    message: Your password does not meet the account requirements.
+        '503':
+          description: |
+            `unavailable` — the password could not be confirmed: the identity provider
+            could not be reached, answered with something other than a refusal, or the
+            reset revocation failed. If the provider may already have received the
+            password, the token stays spent and the client asks for a new link; it is
+            released only when the password is known not to have been set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: unavailable
+                message: The password change could not be confirmed.
   /api/v1/auth/request-reset:
     post:
       tags: [Client]
@@ -310,8 +404,9 @@ paths:
         spraying thousands of different addresses.
 
         The address is normalised (trimmed, lowercased) before lookup. Redemption of the
-        resulting link is `POST /api/v1/links/redeem`, unchanged. On a successful password
-        set every refresh token is revoked (C-26).
+        resulting link is `POST /api/v1/links/redeem` then `POST /api/v1/links/complete`.
+        Every refresh token is revoked at redemption and again before the new password is
+        set (C-26).
       requestBody:
         required: true
         content:
@@ -952,6 +1047,8 @@ components:
                   handling: it is a secret, it is returned exactly once, and it is never
                   logged or written to Salesforce field history. Issuing a new reset link
                   revokes whatever reset link was live for that client.
+                  Amended 2026-11-18: the URL is `https://{mobile-host}/reset/#{token}`,
+                  the token in the fragment (ADR-052).
   schemas:
     Error:
       type: object
@@ -1041,6 +1138,8 @@ components:
             C-01 / ADR-052 — the ready-to-merge entry URL,
             `https://{mobile-host}/invite/{token}`. Present on create and resend; absent
             on cancel, which revokes the token and leaves Salesforce nothing to send.
+            Amended 2026-11-18: the URL is `https://{mobile-host}/invite/#{token}`, the
+            token in the fragment (ADR-052). Salesforce merges it as given.
 
             The token inside it is opaque, single-use and non-expiring, and it is NOT the
             identity provider's set-password URL: it authorises nothing until middleware
@@ -1088,22 +1187,35 @@ components:
             from it. A missing or empty value is answered exactly like a wrong one.
     LinkRedeemResponse:
       type: object
-      required: [setPasswordUrl, expiresIn]
+      required: [identityUsername, expiresIn]
       properties:
-        setPasswordUrl:
+        identityUsername:
           type: string
-          format: uri
           description: |
-            An identity-provider hosted set-password page, minted at this moment for this
-            client. This — not the token — is the short-lived credential, which is why it
-            is created here and never earlier: nothing needs to survive the interval
-            between an advisor saving an invitation and sending it.
+            The client's identity-provider username, which the client signs in with once
+            the password is set. Derived from their address, so it is identifying: never
+            logged.
         expiresIn:
           type: integer
           description: |
-            Seconds for which the same token may be redeemed again, counted from the
-            first redemption. It is the idempotency window, not the life of
-            `setPasswordUrl` and not the life of the invitation, which does not expire.
+            Seconds for which the same token may be redeemed again and completed, counted
+            from the first redemption. It is the idempotency window, not the life of the
+            invitation, which does not expire.
+    LinkCompleteRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token:
+          type: string
+          description: The same token that was posted to `/links/redeem`.
+        newPassword:
+          type: string
+          format: password
+          writeOnly: true
+          description: |
+            The password the client chose. Never stored, logged or echoed (NFR-04).
+            Policy is enforced by the identity provider, not here; a missing or blank
+            value answers `password_policy`.
     PasswordResetRequest:
       type: object
       required: [email]

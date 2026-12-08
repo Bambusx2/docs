@@ -6,7 +6,7 @@ title: "OnePoint Product Constitution"
 > Bundle: [README.md](/readme/) · [READY.md](/ready/) · [AGENTS.md](/agents/) · Product: [prd.md](/product/prd/)  
 > Systems architecture: [architecture.md](/02-architecture/architecture/) · Behaviour: [05-specs/*/02-specify.md](/05-specs/readme/) · Delivery: [05-specs/README.md](/05-specs/readme/) · Integrations: [04-integrations/](/04-integrations/readme/) · Tracker: [status.md](/04-integrations/status/)
 
-Last updated: September 9, 2026
+Last updated: October 21, 2026
 
 ---
 
@@ -129,6 +129,9 @@ Workshop notes inform history; they are not binding after discovery lock.
 | [ADR-062](#adr-062--egnyte-is-the-document-vault)                              | Egnyte is the document vault                              | Proposed   |
 | [ADR-063](#adr-063--the-person--household-link-is-primary_account__pc-not-parentid) | The person → household link is `Primary_Account__pc`, not `ParentId` | Accepted   |
 | [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data)       | Orion API supplements Salesforce for portfolio data       | Accepted   |
+| [ADR-071](#adr-071--net-worth-is-calculated-in-salesforce)                     | Net worth is calculated in Salesforce                     | Proposed   |
+| [ADR-070](#adr-070--preview-eligibility-is-decided-in-salesforce)              | Preview eligibility is decided in Salesforce              | Proposed   |
+| [ADR-072](#adr-072--emoney-linking-runs-in-emoneys-ui-components)              | eMoney linking runs in eMoney's UI Components             | Proposed   |
 
 
  ADR-003 **superseded 2026-08-25** by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data): holdings and account performance are pulled from the Orion API on a daily schedule, Salesforce carries the rest, and Orion is never called on the request path. **Tier C in via change order; Tier B still out** ([ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow)).  
@@ -140,7 +143,8 @@ Workshop notes inform history; they are not binding after discovery lock.
 
 ## Accepted decisions
 
-> ADR-001 … ADR-046 are Accepted as of discovery lock 2026-07-17 (ADR-019 Superseded, ADR-007 Superseded 2026-08-21). Bodies are in numeric order. Post-lock: ADR-047, ADR-050, ADR-048, ADR-049, ADR-052, ADR-053, ADR-054, ADR-055, ADR-056, ADR-057, ADR-058 and ADR-059 Accepted (ADR-049 supersedes the computation clause of ADR-018, 2026-08-27); **ADR-051, ADR-060, ADR-061 and ADR-062 Proposed** — check the Status row before building from anything above 046. **ADR-064 Accepted 2026-08-25** supersedes ADR-003 and amends ADR-002, ADR-024 and ADR-025 — the Orion API is in scope, in batch, through a change order; ADR-044 was untouched by it and P-08 / P-09 / P-10 remain Won't. **ADR-044 is separately amended 2026-09-11** by the client scope decision confirmed in the 2026-09-02 email — allocation is by category only, performance is household *and* account over YTD and Last Year only, and a flagged two-bar performance chart is added; P-08 / P-09 / P-10 are unaffected and stay Won't. That email was never posted to Slack and the Slack thread reads the other way — it is not a source for the decision. ADR-060 and ADR-061 reopen clauses of ADR-038 and ADR-011 against the Salesforce resource as actually built (26 Aug design revision); both carry a named blocker on Callaway and neither may be treated as decided until Accepted. ADR-062 replaces the vendor named in ADR-030 and likewise carries blockers on the client's own Egnyte domain settings; the E09 adapter is built and unit-tested against it, but nothing may ship under the eMoney Vault naming ADR-030 still carries.
+> ADR-001 … ADR-046 are Accepted as of discovery lock 2026-07-17 (ADR-019 Superseded, ADR-007 Superseded 2026-08-21). Bodies are in numeric order. Post-lock: ADR-047, ADR-050, ADR-048, ADR-049, ADR-052, ADR-053, ADR-054, ADR-055, ADR-056, ADR-057, ADR-058 and ADR-059 Accepted (ADR-049 supersedes the computation clause of ADR-018, 2026-08-27); **ADR-051, ADR-060, ADR-061 and ADR-062 Proposed** — check the Status row before building from anything above 046. **ADR-064 Accepted 2026-08-25** supersedes ADR-003 and amends ADR-002, ADR-024 and ADR-025 — the Orion API is in scope, in batch, through a change order; ADR-044 was untouched by it and P-08 / P-09 / P-10 remain Won't. **ADR-044 is separately amended 2026-09-11** by the client scope decision confirmed in the 2026-09-02 email — allocation is by category only, performance is household *and* account over YTD and Last Year only, and a flagged two-bar performance chart is added; P-08 / P-09 / P-10 are unaffected and stay Won't. That email was never posted to Slack and the Slack thread reads the other way — it is not a source for the decision. ADR-060 and ADR-061 reopen clauses of ADR-038 and ADR-011 against the Salesforce resource as actually built (26 Aug design revision); both carry a named blocker on Callaway and neither may be treated as decided until Accepted. ADR-062 replaces the vendor named in ADR-030 and likewise carries blockers on the client's own Egnyte domain settings; the E09 adapter is built and unit-tested against it, but nothing may ship under the eMoney Vault naming ADR-030 still carries. **ADR-071 Proposed 2026-10-21** would move the net-worth calculation to Salesforce: it supersedes ADR-060 whole and the "middleware computes" intent of ADR-038 — neither changes until it is Accepted.
+> ADR-001 … ADR-046 are Accepted as of discovery lock 2026-07-17 (ADR-019 Superseded, ADR-007 Superseded 2026-08-21). Bodies are in numeric order. Post-lock: ADR-047, ADR-050, ADR-048, ADR-049, ADR-052, ADR-053, ADR-054, ADR-055, ADR-056, ADR-057, ADR-058 and ADR-059 Accepted (ADR-049 supersedes the computation clause of ADR-018, 2026-08-27); **ADR-051, ADR-060, ADR-061 and ADR-062 Proposed** — check the Status row before building from anything above 046. **ADR-064 Accepted 2026-08-25** supersedes ADR-003 and amends ADR-002, ADR-024 and ADR-025 — the Orion API is in scope, in batch, through a change order; ADR-044 was untouched by it and P-08 / P-09 / P-10 remain Won't. **ADR-044 is separately amended 2026-09-11** by the client scope decision confirmed in the 2026-09-02 email — allocation is by category only, performance is household *and* account over YTD and Last Year only, and a flagged two-bar performance chart is added; P-08 / P-09 / P-10 are unaffected and stay Won't. That email was never posted to Slack and the Slack thread reads the other way — it is not a source for the decision. ADR-060 and ADR-061 reopen clauses of ADR-038 and ADR-011 against the Salesforce resource as actually built (26 Aug design revision); both carry a named blocker on Callaway and neither may be treated as decided until Accepted. ADR-062 replaces the vendor named in ADR-030 and likewise carries blockers on the client's own Egnyte domain settings; the E09 adapter is built and unit-tested against it, but nothing may ship under the eMoney Vault naming ADR-030 still carries. **ADR-070 Proposed 2026-10-21** would supersede clause 4 of ADR-063: preview eligibility moves from the resolved advisory team, checked in middleware, to access to the "Invite Client to App" component, enforced in Salesforce. Clause 4 stands until ADR-070 is Accepted.
 
 
 
@@ -511,6 +515,11 @@ That is not a cosmetic lag. [AGENTS.md](/agents/) puts ADRs above pack text, so 
 
 Nothing about the decision moved here; the record caught up with a decision made on 2026-08-09.
 
+*Amended 2026-09-15 ([ADR-065](#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* the bell also
+carries two **arrival** types, `insight_published` (**AR-15**) and `document_uploaded` (**AR-16**). They are not
+tasks: nothing needs doing, something new is there to see. Since 2026-10-30 they are on the bell and the full
+alert list only, and Home's Action Required section carries the concrete tasks this ADR names.
+
 ---
 
 
@@ -683,7 +692,7 @@ Decision — For this delivery, **holdings and account performance come from Sal
 
 Consequences — [07-portfolio/05-contracts/salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/); [ADR-037](#adr-037--holdings-storage-schema).
 
-**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** “Salesforce (Tier A) **only**” no longer holds: holdings and account performance are pulled from the Orion API on a daily schedule. The record volume is the reason they were thin in Salesforce in the first place — *“when you start pulling in holdings and transactions, it’s such a large quantity of records that the API in the Salesforce is too slow”* (Salesforce, 25 Aug). Two clauses survive intact and still bind: **missing rows render `unavailable` or an empty list — do not invent holdings**, and tax-lot drill-down (P-08) remains Won’t under [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio). Performance is the one figure whose Orion availability is unverified; if Orion does not serve it, it stays Salesforce-sourced.
+**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** “Salesforce (Tier A) **only**” no longer holds: holdings and account performance are pulled from the Orion API on a daily schedule. The record volume is the reason they were thin in Salesforce in the first place — *“when you start pulling in holdings and transactions, it’s such a large quantity of records that the API in the Salesforce is too slow”* (Brandon Gage, 25 Aug). Two clauses survive intact and still bind: **missing rows render `unavailable` or an empty list — do not invent holdings**, and tax-lot drill-down (P-08) remains Won’t under [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio). Performance is the one figure whose Orion availability is unverified; if Orion does not serve it, it stays Salesforce-sourced.
 
 ---
 
@@ -706,7 +715,9 @@ Decision — **Tier B (direct eMoney API reads) and Tier C (Orion holdings stagi
 
 Consequences — Do not implement Tier B/C without CO. [ADR-023](#adr-023--neopix-sow-vs-client-integration-boundary); [ADR-020](#adr-020--emoney-contract-signed-tier-b-candidate).
 
-**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** **Tier C is now in the SOW** — through exactly the change order this ADR required, scoped at 120 hours over three weeks against a 13 September target. **Tier B is unchanged and stays out.** eMoney planning data continues to arrive through Salesforce and the volume never justified a direct path — *“we’re talking like one one-hundredth of the amount of data”* (Salesforce, 25 Aug). This opens one direct integration, not two.
+**Amended 2026-08-25 by [ADR-064](#adr-064--orion-api-supplements-salesforce-for-portfolio-data).** **Tier C is now in the SOW** — through exactly the change order this ADR required, scoped at 120 hours over three weeks against a 13 September target. **Tier B is unchanged and stays out.** eMoney planning data continues to arrive through Salesforce and the volume never justified a direct path — *“we’re talking like one one-hundredth of the amount of data”* (Brandon Gage, 25 Aug). This opens one direct integration, not two.
+
+**Proposed amendment, 2026-11-18 — [ADR-072](#adr-072--emoney-linking-runs-in-emoneys-ui-components).** Three kinds of direct eMoney call, so that eMoney's linking components can run in the app: the token endpoint; a client search by email in the Planning API to find the client's eMoney id; and enrolling that client in OnePoint's aggregation application. Middleware reads only that id, and writes only the enrolment; planning data still arrives through Salesforce, so Tier B as defined here stays out. Whether this needs a change order is ADR-072's first open item.
 
 ---
 
@@ -867,6 +878,10 @@ Decision — **Won't** OS push (APNs/FCM) for this delivery. Notification surfac
 
 Consequences — AR-14 / C-16 / IC-04 / DOC-10 / C-10 Won't.
 
+*Note 2026-09-15:* new articles and new vault documents reach the client as in-app bell rows instead
+(**AR-15**, **AR-16**, [ADR-065](#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)). This ADR
+is upheld: still no OS push, and IC-04 and DOC-10 stay Won't.
+
 ---
 
 
@@ -1007,6 +1022,8 @@ net_worth = total_assets − total_liabilities
 Do not trust eMoney’s displayed NW totals as the source of truth. Recalculate from accounts + facts synced via SF (Tier A). Home value is included when the eMoney→SF field is present ([ADR-043](#adr-043--real-estate--zillow-home-value)).
 
 > **Formula clause reopened 2026-09-02 by [ADR-060](#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) (Proposed).** The `Σ eMoney held-away / external accounts` term assumes a per-account eMoney decomposition that the Salesforce resource does not return — there is no linked-account array in the 26 Aug `financial-accounts` contract, and the eMoney half arrives only as plan-level `total_assets` / `total_liabilities`. The **intent** of this ADR is unchanged and still binding: middleware computes net worth, and eMoney's displayed total is never the served headline. Only the composition is restated in terms of what exists.
+
+> **Intent clause proposed for supersession 2026-10-21 by [ADR-071](#adr-071--net-worth-is-calculated-in-salesforce) (Proposed).** Salesforce now publishes the household figure itself (`portfolio.householdNetWorth`), so "middleware computes net worth" would no longer hold. The prohibition survives in substance: eMoney's displayed total is still not served as the headline — the Salesforce figure replaces its Orion-managed part with Orion's value. This ADR stands as written until ADR-071 is Accepted.
 
 Consequences — [08-planning/02-specify.md](/05-specs/08-planning/02-specify/) PL-02; [architecture.md §2](/02-architecture/architecture/#2-data-plane); [data-model.md](/03-data/data-model/).
 
@@ -1238,7 +1255,7 @@ The Jul 29 Salesforce sync (workshop 11, external resource) agreed to use **Sale
 
 Decision — Delivery of the invitation and password-reset message moves to **Salesforce email templates**. Middleware continues to own identity provisioning, the invite lifecycle and status write-back; it no longer composes or dispatches the message.
 
-**Boundary — middleware hands over a finished URL.** Middleware mints an opaque token, wraps it in the C-01 App Link (`https://{mobile-host}/invite/{token}`), and supplies **one ready-to-merge URL**; the Salesforce template does nothing but place it. Salesforce must not assemble the link from a host and a token of its own.
+**Boundary — middleware hands over a finished URL.** Middleware mints an opaque token, wraps it in the C-01 App Link (`https://{mobile-host}/invite/{token}`), and supplies **one ready-to-merge URL**; the Salesforce template does nothing but place it. Salesforce must not assemble the link from a host and a token of its own. *Amended 2026-11-18:* the token travels in the fragment, `https://{mobile-host}/invite/#{token}` ([ADR-052](#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
 
 *Corrected on acceptance:* this clause previously read "mints the one-time set-password link". Under [ADR-052](#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time) no provider credential is minted at invite time at all — the set-password ticket is created when the client clicks. The boundary is otherwise unchanged.
 
@@ -1531,6 +1548,14 @@ This does not change **who sends** the message, which is ADR-048's question and 
 Storage: the token is held **hashed**. The plaintext is returned once, in the response that Salesforce merges,
 and is not reproducible afterwards from anything middleware holds.
 
+*Amended 2026-11-18 — the token travels in the URL fragment.* The link is
+`https://{mobile-host}/invite/#{token}`, and the reset link `https://{mobile-host}/reset/#{token}`. A token in
+the path reaches the link host and can end up in its request logs; a fragment never leaves the device. The
+`/invite/` and `/reset/` paths stay, so the iOS and Android app associations and the link host's fallback routes
+still match. The token, its storage and its rules are unchanged, and so is Salesforce's part: it merges the URL
+as given. From this date every `/invite/{token}` and `/reset/{token}` in the bundle is read this way. The app
+accepts only the fragment form.
+
 ---
 
 
@@ -1780,7 +1805,7 @@ Decision — **SF → MW moves to a change log. MW → SF stays a push.**
 
 **Amended 2026-09-01.** This ADR was written on 2026-08-27 saying *both* directions move to a log,
 with Salesforce pulling ours periodically. That half was never agreed with the party who would have
-had to build the puller, and it was contradicted before the ADR existed. Salesforce, 2026-07-29:
+had to build the puller, and it was contradicted before the ADR existed. Evan Matthews, 2026-07-29:
 *"obviously I'll still build a Rest Resource endpoint to POST to for updates coming from the
 middleware layer"*; and again on 2026-08-14, *"this will be the middleware collecting client update
 info, then calling the Salesforce REST api to generate a Task record."* Callaway's design has always
@@ -1973,6 +1998,8 @@ when convenient; middleware does not wait for it.
 | Tags | data, planning             |
 
 
+> **Proposed for supersession 2026-10-21 by [ADR-071](#adr-071--net-worth-is-calculated-in-salesforce) (Proposed), whole.** Its blocker — does `Total_Assets__c` include the Orion-managed book? — was answered by Salesforce computing the composition itself: `householdNetWorth` is Orion AUM plus eMoney's net worth less the accounts marked `managed_in_orion`. Read below as the record of why middleware withheld the figure, not as the rule, once ADR-071 is Accepted.
+
 Context — [ADR-038](#adr-038--net-worth-calculation) fixed the composition as `Σ Orion managed accounts + Σ eMoney held-away / external accounts + insurance cash value + home value − eMoney liabilities`. That formula assumes middleware receives eMoney assets **as accounts it can sum**. The Salesforce resource as actually built does not return them that way:
 
 - `financialPlanning.plan` carries `total_assets`, `total_liabilities` and `net_worth` as **plan-level eMoney aggregates**. There is no decomposition.
@@ -2118,6 +2145,8 @@ Decision — **A Person Account resolves to its family through `Primary_Account_
 4. **Advisor preview eligibility is judged on that same resolved team.** [E03 §4](/05-specs/03-configuration/05-contracts/salesforce/) currently defers to the invite rule — Owner or Account Team Member — and **no Callaway document, workshop note or message mentions `AccountTeamMember` at all**. A gate specified against a mechanism nobody has confirmed exists is not a gate; it is an assumption with a 403 attached.
 5. **Fixtures model the org, not the assumption.** A fixture Person Account carries no `ParentId` and does carry a household. A fixture that invents the parent makes the failure this ADR corrects unreachable in local runs, which is how it survived four weeks of green suites.
 
+> **Clause 4 is proposed for supersession by [ADR-070](#adr-070--preview-eligibility-is-decided-in-salesforce) (2026-10-21)** — on that clause only. Callaway asked that any user with access to the "Invite Client to App" component may preview, whether or not they are on the resolved team. Until ADR-070 is Accepted, clause 4 stands. Clauses 1–3 and 5 are unaffected: the team is still resolved the same way and still shown to the client.
+
 > **This switches three background projections on.** `ClientAccount.sf_account_id` has one writer, behind the graph, and the team, configuration and planning passes all claim on it being non-null. Against the live org they have therefore always claimed **zero rows, and logged nothing** — the empty-target path returns before the first log line. Expect real load on those passes the first time this ships, and expect households to change state that have never been projected.
 
 Consequences — Corrects [data-model.md](/03-data/data-model/) §0.1 and §1.2 (the person → parent hop, its ingest filters and its projection steps; the `ParentId` statements for Client Entity stand) and closes the field-audit question it carried. Amends [03-configuration/05-contracts/salesforce.md](/05-specs/03-configuration/05-contracts/salesforce/) §4 eligibility. Consistent with [ADR-058](#adr-058--preview-projects-the-household-before-the-invite), whose synchronous refresh cannot happen at all until this lands, and with [ADR-057](#adr-057--salesforce-sync-by-change-log). No Accepted ADR is superseded — none of them names `ParentId`. Open with Callaway: whether `isPrimary` is guaranteed present on every team payload (their collection marks it optional), and whether `AccountTeamMember` is populated in the org at all.
@@ -2136,15 +2165,15 @@ Consequences — Corrects [data-model.md](/03-data/data-model/) §0.1 and §1.2 
 | Tags | scope, orion, portfolio, data |
 
 
-Context — [ADR-003](#adr-003--no-orion-connect-api-in-neopix-scope), [ADR-024](#adr-024--holdings--orion-performance-source) and [ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow) lock portfolio to Salesforce Tier A and name a change order as the only way out. Salesforce opened that change order on 19 August: *“I want to talk about Orion data and using the API to get it, I think we need to estimate the effort and ask the client for $ to make it happen.”*
+Context — [ADR-003](#adr-003--no-orion-connect-api-in-neopix-scope), [ADR-024](#adr-024--holdings--orion-performance-source) and [ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow) lock portfolio to Salesforce Tier A and name a change order as the only way out. Brandon Gage opened that change order on 19 August: *“I want to talk about Orion data and using the API to get it, I think we need to estimate the effort and ask the client for $ to make it happen.”*
 
-Two findings settled the shape. **Orion's own documentation, read 20 August, put the data on standard endpoints** — `/Portfolio/Assets`, `/Portfolio/Transactions`, `/Reporting/Extracts/UnrealizedTaxLots` — not on custom Data Queries. That was the order-of-magnitude cost question and it resolved in our favour. And the 25 August sync established why Salesforce cannot simply be made to carry the volume: *“when you start pulling in holdings and transactions, it's such a large quantity of records that the API in the Salesforce is too slow”* (Salesforce).
+Two findings settled the shape. **Orion's own documentation, read 20 August, put the data on standard endpoints** — `/Portfolio/Assets`, `/Portfolio/Transactions`, `/Reporting/Extracts/UnrealizedTaxLots` — not on custom Data Queries. That was the order-of-magnitude cost question and it resolved in our favour. And the 25 August sync established why Salesforce cannot simply be made to carry the volume: *“when you start pulling in holdings and transactions, it's such a large quantity of records that the API in the Salesforce is too slow”* (Brandon Gage).
 
 Decision — **Salesforce remains the base. Middleware pulls from the Orion API only what Salesforce does not carry.** Marko Dinić stated the shape and it was agreed in the room: *“we use the data that we already have in Salesforce, and we just pull in the data from Orion that is missing in Salesforce.”*
 
 1. **Batch, never request-path.** Orion publishes no push for portfolio data — the webhooks guide is explicit that webhooks carry notifications and alerts only, with account and position events on the roadmap. Freshness therefore equals our polling schedule whichever architecture we choose, which makes a daily chunked pull the vendor's own documented pattern and a live per-request call an argument against it. **This is the clause that replaces ADR-003:** middleware may hold Orion credentials and call Orion from a scheduled worker — never inside a mobile request.
 2. **Join on identifiers, never on the masked account number.** The Orion ID is stored in Salesforce on the client record and is exposed on Callaway's `/mobile/v1` custom endpoint, so matching an Orion record to our entity is a lookup on an external id we already hold ([ADR-063](#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)). [ADR-059](#adr-059--account-numbers-are-masked-to-three-digits) cut the mask to three digits and its own note warns this weakens cross-source matching. Where the account-level Orion ID is absent, fall back to the under-management flag [ADR-011](#adr-011--orion-wins-on-duplicate-account-numbers) already prefers — not to the masked value.
-3. **eMoney does not move.** Planning data continues to arrive through Salesforce; the volume never justified a direct path — *“we're talking like one one-hundredth of the amount of data”* (Salesforce). [ADR-009](#adr-009--portfolio-orion-only-planning-emoney-only)'s domain split is untouched. This ADR opens **one** direct integration, not two.
+3. **eMoney does not move.** Planning data continues to arrive through Salesforce; the volume never justified a direct path — *“we're talking like one one-hundredth of the amount of data”* (Brandon Gage). [ADR-009](#adr-009--portfolio-orion-only-planning-emoney-only)'s domain split is untouched. This ADR opens **one** direct integration, not two.
 4. **Won't stays Won't.** P-08 tax lots, P-09 transactions and P-10 performance-vs-benchmarks remain out of this delivery. The endpoints existing does not put the surfaces in scope — that needs [ADR-044](#adr-044--orion-portal-parity-for-v1-portfolio) superseded and a change order of its own.
 
 **Ingest lands shadow-first.** Pull daily, store, and compare against the Salesforce values without serving anything. No UI change and no client impact, and the precedence rule between the two sources gets written from observed divergence rather than argued. If they agree, the decision is trivial; if they diverge, we find out before a client does.
@@ -2168,10 +2197,256 @@ Consequences — Supersedes [ADR-003](#adr-003--no-orion-connect-api-in-neopix-s
 
 ---
 
+### ADR-065 — New articles and documents arrive on the bell, not by push
+
+
+|            |                                                          |
+| ---------- | -------------------------------------------------------- |
+| Status | Accepted · **amended**                                   |
+| Date | 2026-09-15 · amended 2026-10-27, 2026-10-30 · recorded 2026-12-04 |
+| Owners | Neopix, OnePoint                                         |
+| Tags | alerts, insights, documents                              |
+
+
+> Recorded 2026-12-04. The decision was taken and built on 2026-09-15 and was written down only in
+> middleware; this is its first entry in the bundle. The amendments below are in the order they were made.
+
+Context — The client asked to see newly published articles and newly added vault documents. The bundle had
+both only as OS push — **IC-04** and **DOC-10** — which [ADR-032](#adr-032--push-notifications-scope) puts in
+Phase 2. The bell [ADR-032](#adr-032--push-notifications-scope) already chose had no type for either, and
+[ADR-016](#adr-016--v1-action-required--concrete-items-only) limits it to concrete tasks.
+
+Decision — Two **arrival** alert types on the existing bell, both **Must**:
+
+- `insight_published` (**AR-15**): the firm has published since the client last opened Insights.
+- `document_uploaded` (**AR-16**): a document the client did not upload has appeared in their vault.
+
+The wire name is `document_uploaded`, not a new `document_added`, because
+[data-model §9.4](/03-data/data-model/) already declared `document_uploaded` for this trigger.
+
+**ADR-032 is upheld, not reopened.** No APNs, no FCM, no device token, no **C-10** consent record. **IC-04**,
+**DOC-10**, **AR-14** and **C-16** stay Won't. Anyone closing IC-04 or DOC-10 against this would conclude the
+app pushes, and it does not.
+
+**These are the first types triggered by an event, not a state.** "An article was published" never stops
+being true, so the other types' rule (emit while the condition holds) would emit forever. Each arrival is
+therefore measured against a per-client mark:
+
+- `ClientUser.insights_seen_at` and `documents_seen_at` ([data-model §1.2](/03-data/data-model/)) are both
+  the emission threshold and the dismiss state. One field each, so the badge and the screen cannot disagree.
+- **The mark floors at activation.** A client who has never looked gets what arrived after `ActivatedAt`,
+  not the whole back catalogue. Read as "null means everything is new", the first Home a new client loads
+  would announce every article and every onboarding document.
+- Cleared by **dismiss**, or by a read of the domain's own list (**IC-01** first page, **DOC-02**). Not by the
+  Home insights preview, not by the **DOC-04** archive, never by the alert list itself.
+- **One row per domain**, not per item, with no `relatedEntityId`. The destination is the list: an article
+  opens in a WebView on its own URL and a document is downloaded, so N rows would carry N identical links.
+- **AR-16 excludes** the client's own **DOC-06** uploads, archived documents, and documents whose uploader the
+  vault did not report (counted as the client's own, the default **DOC-02** already applies).
+- **Still no alert table** ([ADR-036](#adr-036--alert-persistence-model)): the rows are computed at read time.
+
+Consequences — [10-alerts](/05-specs/10-alerts/02-specify/) gains **AR-15** and **AR-16**; the `AlertType`
+enum gains both values and `relatedEntityType` gains `insight`. [ADR-016](#adr-016--v1-action-required--concrete-items-only)
+is amended: the bell carries arrivals as well as tasks. Arrivals are `info`, so they sort below a broken
+connection.
+
+*Amended 2026-10-27 — one `document_uploaded` row per document.* Product asked that every document alert lead
+to that document. **AR-16** now emits one row per unseen document: `relatedEntityId` is the document id, the
+deep link `onepoint://documents/{id}`, the message the document's name. Each person resolves each row on
+their own, by opening the document (`POST /api/v1/documents/{id}/seen`, [09-documents](/05-specs/09-documents/05-contracts/openapi/))
+or by dismissing the row; both write the same seen record (`ClientDocumentSeen`,
+[data-model §5.3](/03-data/data-model/)). Opening the documents list **no longer** clears anything.
+`documents_seen_at` is no longer written; what it already marks as seen stays seen, as the floor. The
+documents list marks each row `isNew` by the same rule, so the row and the alert cannot disagree.
+`insight_published` is unchanged: one row, cleared by its watermark.
+
+*Amended 2026-10-30 — Home carries the action types only.* With a row per document, Home's Action Required
+section could fill with documents. `GET /api/v1/home` `actionRequired` now carries only the types that need
+the client to act: `linked_account_broken`, `missing_required_field`, `profile_proposal_decided` and
+`planning_update` — every type that is not an arrival, so a new type lands on Home unless it is decided to
+be an arrival. `insight_published` and `document_uploaded` stay on `GET /api/v1/alerts` and in
+`notificationSummary.totalOpenCount`. The badge still equals the `/alerts` list; Home's list is a subset of it
+([10-alerts NFR-02](/05-specs/10-alerts/02-specify/#non-functional-requirements)).
+
+---
+
+### ADR-071 — Net worth is calculated in Salesforce
+
+
+|            |                            |
+| ---------- | -------------------------- |
+| Status | **Proposed**               |
+| Date | 2026-10-21                 |
+| Owners | Neopix, Callaway, OnePoint |
+| Tags | data, planning             |
+
+
+> Number provisional: ADR-065 to ADR-070 are recorded on other branches. Renumber on merge if needed.
+> *Note 2026-12-04:* ADR-065 is now recorded in this file.
+
+Context — [ADR-038](#adr-038--net-worth-calculation) has middleware compute net worth, and [ADR-060](#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) restated the formula against the Salesforce resource as built. ADR-060 could not settle one question — does eMoney's `total_assets` already contain the Orion-managed book? — so its default strategy, `unknown`, serves **no** net worth, total assets or total liabilities. That default is live: on 2026-10-20 the Azure preview showed none of the three for a sandbox household whose `/financial-accounts` response carried all of them.
+
+Two requests then arrived that resolve the question by moving it:
+
+- **OnePoint** asked that net worth be eMoney's asset total plus the Orion AUM.
+- **Callaway** added `portfolio.householdNetWorth` to `/financial-accounts` and defined it as *"the calculated total of the current Orion AUM in Salesforce + eMoney Asset Total (which is the eMoney Net Worth minus all Planning Accounts where `managed_in_orion` = TRUE)"*, and named `financialPlanning.plan.total_assets` / `.total_liabilities` as the source for assets and liabilities.
+
+That is OnePoint's formula, computed where both halves and the `managed_in_orion` marker live ([ADR-061](#adr-061--orion--emoney-de-duplication-is-enforced-in-salesforce)). The double count ADR-060 guarded against is excluded at the source, by the party that can see it.
+
+Decision —
+
+1. **Net worth is `portfolio.householdNetWorth`, served as Salesforce publishes it.** Middleware does not add, subtract or reconcile terms to produce it. A null or absent value is omitted, never zero.
+2. **Total assets and total liabilities are `financialPlanning.plan.total_assets` and `.total_liabilities`**, served as published. A real `0` is served as `0`; an absent value is omitted.
+3. **Each figure stands on its own.** A missing net worth no longer withholds assets or liabilities, and the reverse. They are served side by side and **are not expected to reconcile**: assets and liabilities are eMoney's plan view, in which the Orion-managed accounts carry eMoney's value; net worth carries Orion's. The gap is that valuation difference (9,920.78 on the household that surfaced this). Middleware must not adjust either side to make them agree.
+4. **Every figure served has a source date** ([08-planning](/05-specs/08-planning/02-specify/) NFR-02). A figure with no source date is omitted. A retrieval or sync time is not substituted for a valuation date. The response keeps its single `dataAsOf`, set to the **oldest** date among the figures it carries, so it never claims more freshness than the stalest of them.
+5. **The ADR-060 calculation is kept as a rollback, not as an alternative.** The composition setting gains a fourth value, `salesforce_calculated`, which applies decisions 1–4 and is the **default** when nothing is set. The ADR-060 values (`emoney_includes_managed`, `emoney_excludes_managed`, `unknown`) keep their ADR-060 behaviour unchanged, including all-or-nothing omission and the `plan.net_worth` reconciliation, so a wrong `householdNetWorth` can be withdrawn by configuration alone, without a release. They are for rollback only. The ADR-060 path, its setting values and the inputs it alone needs are **removed after a stable period agreed with OnePoint**, by a follow-up change that cites this clause. While the rollback exists, insurance cash value and home value remain ADR-060 terms only; under `salesforce_calculated`, whether they are in the Salesforce figure is Callaway's to state.
+
+   > **Rollback restores nothing visible today.** ADR-060's path also requires the plan's `as_of`, which is null on every live household seen so far, so switching back withholds net worth as it does now. It is a way to stop serving a wrong figure, not a way to serve a different one. Callaway's definition of `householdNetWorth` implies eMoney's figures **include** the Orion-managed accounts, which makes `emoney_includes_managed` the correct rollback value rather than `unknown` — to be confirmed.
+
+Open items — each blocks a part, not the whole.
+
+- **The date rule when a source date is missing (OnePoint).** Decision 4 is the strict reading: no source date, no figure. PL-06 expenses are already served dated by the last Salesforce sync when `plan.as_of` is null, so the bundle currently applies NFR-02 two ways. OnePoint to choose: **strict** for every monetary figure (expenses included), or **sync-time fallback** for every monetary figure, labelled as "last synced", not "valued". The second shows the household that surfaced this immediately; the first waits for Callaway's dates. Middleware builds whichever is chosen in one place.
+- **The date of `householdNetWorth` (Callaway).** It combines an Orion AUM and an eMoney figure, each with its own as-of. Middleware needs one date, or a field carrying it. Under the strict rule, decision 4 withholds net worth until then.
+- **The date of the plan totals when `plan.as_of` is null (Callaway).** The household that surfaced this has a null `as_of`, so decision 4 withholds its assets and liabilities as well. Populating `as_of` is the fix; inventing a date is not.
+- **Figures that do not add up (OnePoint).** The screen will show Assets − Liabilities ≠ Net Worth. OnePoint to accept that, with or without a label such as "per financial plan" on the eMoney figures.
+- **Freshness (OnePoint).** The Orion term is the AUM **held in Salesforce**, not a live Orion read at login as first asked; [AGENTS.md](/agents/) hard constraint 2 forbids an Orion call on the request path in any case.
+- **The Salesforce field behind `householdNetWorth`** is `(TBD)`, and whether it includes insurance cash value and home value.
+- **Year-to-date change (Callaway).** `netWorthYtdChange` and `netWorthYtdChangePct` come from the eMoney plan (`plan.net_worth_ytd_change`), so they describe eMoney's net worth, not `householdNetWorth`. Served beneath the new headline, the change would not belong to the figure above it. Callaway to say whether a change figure on the same basis as `householdNetWorth` exists. Until one does, under `salesforce_calculated` both YTD fields are **omitted**, not carried over. PL-02 already makes them optional.
+- **Rollback value (Callaway).** Confirm that `plan.total_assets` includes the Orion-managed accounts, as the `householdNetWorth` definition implies (decision 5).
+
+Consequences — Supersedes [ADR-060](#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) whole and the "middleware computes" intent of [ADR-038](#adr-038--net-worth-calculation); ADR-038's prohibition on serving eMoney's displayed total survives in substance. Rewrites [AGENTS.md](/agents/) hard constraint 6. Amends [08-planning/02-specify.md](/05-specs/08-planning/02-specify/) **PL-02**, the `NetWorth` schema in [08-planning openapi.yaml](/05-specs/08-planning/05-contracts/openapi/), [08-planning salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §1 and §5, [data-model.md §4.1](/03-data/data-model/), [emoney.md](/04-integrations/emoney/), [orion.md](/04-integrations/orion/) and [status.md](/04-integrations/status/). Middleware: `Planning:NetWorthComposition` gains `SalesforceCalculated` and defaults to it. That path reads the field and passes it through, with per-figure omission. `NetWorthCalculator` stays behind the ADR-060 values for rollback (decision 5) until the follow-up removes it.
+
+---
+
+
+
+### ADR-070 — Preview eligibility is decided in Salesforce
+
+
+|            |                            |
+| ---------- | -------------------------- |
+| Status | **Proposed** — number provisional: this copy of the bundle ends at ADR-064, and ADR-065–069 are recorded elsewhere |
+| Date | 2026-10-21                 |
+| Owners | Neopix, Callaway, OnePoint |
+| Tags | configuration, security, salesforce |
+
+
+Context — [ADR-063](#adr-063--the-person--household-link-is-primary_account__pc-not-parentid) clause 4 made advisor preview eligibility a middleware check: `POST /api/v1/config/preview-session` issues a session only when `actorSfUserId` is on the household's **resolved advisory team** — the team Callaway returns on `/mobile/v1/team` and middleware projects ([E03 salesforce.md §4](/05-specs/03-configuration/05-contracts/salesforce/)).
+
+Callaway reported on **21 October 2026** that this refuses users it should not: *"sometimes a Salesforce user may be setting a team which they are not a part of on the household, and therefore cannot see the preview. However, any user which has access to the 'Invite Client to App' component should be able to see this preview, even if they are not on the Advisory Team."*
+
+Three facts make the existing gate the wrong place for the rule:
+
+- **Invites carry no such check in middleware.** `/invites` records the acting user and does not compare it with the team; invite eligibility is enforced in Salesforce ([02-users salesforce.md §1](/05-specs/02-users/05-contracts/salesforce/)). The same user could therefore invite a client and then be refused that client's preview.
+- **The gate is only as fresh as the last team projection.** A household whose team refresh failed, or has not run, refused a user who is genuinely on it — middleware answered 502 for the second case rather than guess.
+- **Middleware cannot see Salesforce component access.** The rule Callaway states can only be enforced where the component is.
+
+Decision — **Who may open a preview is decided in Salesforce, by access to the "Invite Client to App" component. Middleware does not check the acting user against the household's advisory team.**
+
+1. Middleware issues a preview session to any `actorSfUserId` Salesforce sends over `sfServiceAuth`. It no longer reads the projected team or the primary advisor for this purpose. The team is still projected on every preview, because the preview shows it.
+2. **`actorSfUserId` stays required.** It no longer authorises anything, but it is the only record of who opened a preview: it is carried in the session token and attached to every preview read. A request without it is refused with `403`.
+3. **The relatedness check stays.** The person and the household named in the request must belong to one another, and a mismatch is refused with `403`, not `404`, so the endpoint cannot be used to map the org by guessing ids. This is data integrity, not permission, and Salesforce cannot make it for middleware.
+4. Everything else about preview is unchanged: household-scoped, read-only, short-lived, the same effective-flag computation as the client ([ADR-047](#adr-047--advisor-preview-requires-a-web-deliverable-client-surface), [ADR-058](#adr-058--preview-projects-the-household-before-the-invite)).
+
+**The cost, stated rather than implied.** `sfServiceAuth` proves the org and nothing about the user. With the team check gone, **a holder of the Salesforce service key can preview any household in the firm**, and the only limit on which users can trigger a preview is the component's visibility in Salesforce. [E03 NFR-04](/05-specs/03-configuration/02-specify/)'s "must not elevate beyond the acting advisor's book" is restated accordingly: the ceiling is Salesforce's component permission, and middleware enforces the session's scope (one household, read-only, short TTL), not the user's eligibility. The service key already permits invites and other Salesforce-facing writes, so this does not change what a stolen key can do — but it is a deliberate move of a check out of middleware, and OnePoint should accept it in writing.
+
+Open — with Callaway:
+
+- **The component's API name and the permission behind it.** "Invite Client to App" is the label Callaway used. The permission set is presumed to be `Mobile_Invite_Client` ([02-users salesforce.md §1](/05-specs/02-users/05-contracts/salesforce/)) — confirm, `(TBD)` until then.
+- **Whether the preview action sits inside that component.** If it sits in the configuration LWC instead, that LWC must apply the same access rule, or the two drift.
+
+Consequences — Supersedes [ADR-063](#adr-063--the-person--household-link-is-primary_account__pc-not-parentid) **clause 4 only**; clauses 1–3 and 5 stand. Amends [E03 02-specify.md](/05-specs/03-configuration/02-specify/) NFR-04 and CFG-02, [E03 salesforce.md](/05-specs/03-configuration/05-contracts/salesforce/) §3.1 and §4, the `preview-session` operation in [E03 openapi.yaml](/05-specs/03-configuration/05-contracts/openapi/) (description, `403`, `actorSfUserId`), and [architecture.md](/02-architecture/architecture/) §5 (advisor preview) and the §9 threat table. Middleware: the advisory-team check, and the `502` it returned when no team had been projected, are removed; the change is prepared and held until this ADR is Accepted.
+
+---
+
+
+
+### ADR-072 — eMoney linking runs in eMoney's UI Components
+
+
+|            |                                  |
+| ---------- | -------------------------------- |
+| Status | **Proposed** — number provisional: ADR-065–069 are recorded elsewhere |
+| Date | 2026-11-18                       |
+| Owners | Neopix, OnePoint, eMoney         |
+| Tags | planning, emoney, scope, security |
+
+
+Context — PL-09 and PL-10 were written for an **eMoney-hosted linking URL**: middleware hands the app a configured address, makes no eMoney call, and the WebView does the rest ([ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow), [ADR-040](#adr-040--institution-first-emoney-linking)). That URL was never supplied ([E08 salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 #5), so `POST /planning/link-institution` has only ever answered 403 `link_unavailable`.
+
+What eMoney supplies instead is a set of **UI Components**, published as npm packages under `@emoneyadvisor` (Add Accounts Dialog, Connection Management, Accounts by Connection; version 2.10.0 inspected on 2026-11-18). They are web components the host page configures and runs. They do not log the client in themselves. They need:
+
+- an **eMoney access token** with scope `AggApiUser`, bound to one eMoney user. It is obtained with the OAuth client-credentials grant and an **RS256 client assertion** signed with OnePoint's certificate (`sub` = `iss` = the UI ClientId, `aud` = the token URL, plus a `userid` claim naming the eMoney user);
+- the eMoney **user id**, the aggregation **base URL** and eMoney's **Components API Gateway Key**, which the components send as the `apikey` header on every request. It is a key of its own for the components, not a ClientId and not the API key middleware uses for its own calls;
+- a **redirect URI** for banks that log in with OAuth.
+
+The components then call eMoney's aggregation API **directly from the device**. A bank OAuth login is started with `window.open(bankUrl, '_parent')` and resumed with the `oauthSessionId` the bank returns.
+
+The token cannot be minted on the device, because that would put OnePoint's private key in the app. Some server has to sign the assertion, and middleware is the server that knows who the signed-in client is.
+
+Nothing in Salesforce carries the client's eMoney id. eMoney's Planning API can search clients by email (`GET /public/v2/clients?Email=…`, with a token for the main ClientId, scope `API`); its results match by prefix, so an exact match has to be picked from them.
+
+A working prototype exists outside this bundle (the components harness): a test page with a bridge between the app and the components, run against both a fake of the components and the real 2.10.0 package. On eMoney beta, on 2026-11-19, the whole path ran with the real components:
+- the main ClientId's `API` and `AggApi` tokens are issued;
+- the UI Components ClientId (issued by eMoney the same day) gets the `AggApiUser` token with the `userid` claim. The main ClientId is refused that scope (`invalid_scope`);
+- the components work with that token, the aggregation base URL `…/aggapi/api/v1`, the Components API Gateway Key, and the client's Planning client id as the user id.
+
+Decision —
+
+1. **Linking and relinking run in eMoney's UI Components, hosted on an OnePoint page inside the app's WebView.** PL-10 uses the Add Accounts Dialog. PL-09 uses Connection Management. This replaces the hosted-URL design; [ADR-040](#adr-040--institution-first-emoney-linking)'s institution-first flow is what the components already do.
+2. **Middleware makes three kinds of direct eMoney call, and no others: the Planning API client search, enrolment in aggregation, and the token endpoint.**
+   - `POST /api/v1/planning/link-session` mints a user-scoped `AggApiUser` token for the signed-in client on the UI Components ClientId, and returns it with the page URL, user id, base URL, Components API Gateway Key and redirect URI.
+   - The application-wide `AggApi` token never leaves middleware. It reads and changes every enrolled user, so it is never handed to the device, not even as a fallback.
+   - From the search, middleware reads the client's eMoney id and nothing else.
+   - **Enrolment** follows eMoney's *Integrating AggApi with Existing Planning Clients*:
+     - `PUT /aggapi/api/v1/users/application/{id}` adds an existing client to OnePoint's aggregation application;
+     - a 404 there means the client has no aggregation user yet, so middleware then sends `POST /aggapi/api/v1/users` with `{ "userId": <id> }`. No names are sent, though eMoney accepts them as optional.
+     - Both calls use the main ClientId with scope `AggApi`.
+     - It runs once per client, before the id is stored, so a stored id always means an enrolled user.
+   - Middleware never creates a Planning client. That is step 2 of eMoney's recipe, and it is an advisor's job.
+   - It makes no account or connection calls.
+   - Linked accounts still reach the app only through eMoney → Salesforce → middleware.
+3. **The eMoney id is found by email in eMoney's Planning API, never taken from the request.**
+   - The email searched is the one middleware already holds for the signed-in client, never one the app sends.
+   - A match is an **exact**, case-insensitive email on a client that is not deleted. The prefix results eMoney returns are only candidates.
+   - **Exactly one** match is used. **None** is 403 `link_unavailable`. **More than one** is 403 `link_unavailable` plus an ops warning; middleware never picks one, because the wrong pick would link accounts into another person's plan.
+   - The id found is **stored** against the client, so a token refresh does not search again. It is searched afresh when the client's email changes, and when eMoney refuses a token for the stored id.
+   - **A refusal is settled by one search, not by repeating it** (amended 2026-11-24). When eMoney refuses a token for the stored id, middleware searches once:
+     - a **different** id → the stored one was stale: the new one is enrolled, stored and used;
+     - the **same** id → eMoney knows the client but refuses its user, and searching or enrolling again cannot change that. Middleware keeps the id, records when it was refused, answers 403 `link_unavailable` and warns ops. For **15 minutes** after that, `link-session` answers 403 `link_unavailable` for this client **without calling eMoney**; after them, one token attempt is made again;
+     - **none** or **several** → the id is forgotten and the answer is 403 `link_unavailable`, as for a first search;
+     - the search **fails** → the id is kept and the answer is 503, retryable.
+   - A repeated refusal is 403 and not 503 because retrying cannot fix it. A 503 would have the app ask again on every refresh, each costing a search, an enrolment and two token calls. An issued token, a different id being stored, and an email change all clear the refusal.
+   - Which OAuth error means "eMoney does not know this user" is not yet known. Until eMoney or beta names it, **no** refusal is treated as one: every error from the token endpoint is a failure (503), and the stored id is kept. Under client credentials, `invalid_grant` also means clock skew or a rejected `jti`, which are OnePoint's own faults. Read as "unknown user", it would clear every client's id at once.
+   - The email is never logged. Logs carry the outcome only (found, none, several, failed).
+4. **The session is a credential.** The response is `Cache-Control: no-store`. The token and API key are never logged, never stored server-side and never put in a URL; the app keeps them in memory and passes them over the WebView bridge. eMoney's error responses are logged by code, never by body. A token-service failure is 503 `link_service_unavailable`, retryable.
+5. **Every refresh is a new call.** The page asks for a new token a minute before expiry and on the components' `token-will-expire`, `token-has-expired` and `token-timed-out` events. The app calls `link-session` again; middleware keeps no session state.
+6. **Bank OAuth runs in the system browser.** The page intercepts the components' `window.open`, so the WebView never navigates to a bank. The bank returns to an app deep link with `oauthSessionId`, and the app passes it back to the page, which resumes the components.
+7. **The private key, the ClientIds and both keys are settings, not code.** Middleware holds two ClientIds (main, UI Components) and two keys: the API key for its own calls, and the Components API Gateway Key it hands to the device. The two keys are never the same value. The private key lives in Key Vault ([azure-hosting.md](/04-integrations/azure-hosting/)), with one certificate per eMoney environment (beta, production). Unconfigured, `link-session` answers 403 `link_unavailable` rather than calling eMoney with a partial configuration. A fixture issuer serves fake tokens outside Production, as every other port does.
+
+**What this costs, stated.**
+
+- **The Components API Gateway Key reaches the device.** The components send it from the WebView, so anyone with the app can extract it. eMoney issues it for that purpose: it identifies the integration at eMoney's gateway, it does not authorise a user, and eMoney does not accept it at the token endpoint. The API key middleware uses for its own calls stays on the server.
+- **The device talks to eMoney directly.** Middleware sees neither the requests nor their failures, so linking errors appear only in eMoney's logs and in the events the page passes to the app. The page forwards identifiers and status only, never names or balances.
+- **A token scoped to the client's eMoney user is on the device.** It can do whatever eMoney's `AggApiUser` scope allows for that user (list, add, repair and delete connections) until it expires. That is what the components need; the lifetime is eMoney's to set.
+- **Linking depends on the email being the same in both systems.** A client whose eMoney email differs from the one middleware holds, or who shares an email with another eMoney client, cannot link until an advisor fixes the eMoney record. The search token (scope `API`) can read every client in OnePoint's eMoney book, so it never leaves middleware.
+
+Open items — each blocks the build or a part of it:
+
+- **Scope (OnePoint, Neopix).** ADR-025 requires a change order for direct eMoney work. This is a token call plus, once per client, a search that reads only the client's id and an enrolment in aggregation; no planning data is read. That is narrower than Tier B as ADR-025 defines it. OnePoint to say in writing whether it is in scope or needs a change order.
+- **The Planning client id is the aggregation user id (eMoney).** The search returns a Planning API client id, and the token's `userid` needs an aggregation user. Mostly answered: eMoney's enrolment recipe creates the aggregation user with the Planning client's id (`POST /users` takes it as `userId`), and on beta the components worked with the Planning client id as the user id. Middleware treats them as the same GUID. eMoney to confirm for clients enrolled some other way.
+- **Spouses and joint clients (eMoney, OnePoint).** An eMoney client record carries one primary email. Whether a spouse who signs in with their own email can be found, and whether the spouse should link into the same eMoney client, is open. Until it is settled, a spouse with no exact match gets `link_unavailable`.
+- **`redirectUri` (eMoney).** Whether an app deep link is accepted, whether it must be registered, and what eMoney appends on a refused bank login.
+- **Who hosts and builds the page (OnePoint, Neopix).** The page bundles eMoney's licensed npm packages. It needs an HTTPS host, an npm token held by the build, and a rebuild when eMoney ships a new component version.
+
+Consequences — Amends [ADR-025](#adr-025--tier-b-and-tier-c-in-neopix-sow) by three calls (client search, enrolment, token), and [ADR-020](#adr-020--emoney-contract-signed-tier-b-candidate)'s "WebView remains for link/relink" in mechanism, not intent. It does not touch [ADR-012](#adr-012--no-emoney-gauge-embeds): the components are linking screens, not plan figures. Amends [08-planning/02-specify.md](/05-specs/08-planning/02-specify/) NFR-04, PL-09 and PL-10. In the [08-planning openapi.yaml](/05-specs/08-planning/05-contracts/openapi/) (1.4.0) it adds `POST /planning/link-session`, `LinkSession` and `link_service_unavailable`, and deprecates `link-institution`, `WebViewHandoff` and `LinkedAccount.relinkUrl`. Also amends [E08 salesforce.md](/05-specs/08-planning/05-contracts/salesforce/) §6 (#3 withdrawn, #5 replaced), [emoney.md](/04-integrations/emoney/), [data-model.md](/03-data/data-model/) (the stored eMoney id) and [08-planning/01-overview.md](/05-specs/08-planning/01-overview/). Middleware builds this only after the ADR is Accepted and the scope item is settled: an eMoney port with a fixture adapter and a real one (RS256 assertion, token, client search), the stored eMoney id, and the `link-session` endpoint.
+
+---
+
 
 
 ## Implementation start
 
 Build from Accepted ADRs and locked specifies — see **[READY.md](/ready/)**.
 
-Changes during delivery: route via Neopix change control; update constitution ADR (and PRD if the product story changes) before changing behaviour.
+Changes during delivery: route via Neopix change control; update constitution ADR (and PRD if the product story changes) before changing behaviour.

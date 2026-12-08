@@ -2,6 +2,92 @@
 title: "E02 Users & Identity — Package Changelog"
 ---
 
+## Unreleased — behaviour change, 2026-12-04
+
+**A new client's portfolio, planning and team are pulled right after the invite and on the first sign-in,
+not on the next scheduled pass.** Until now only the identity projection was queued after the invite; the
+portfolio and planning passes run every 15 minutes on deployed hosts, so a newly invited client could open
+the app to blank Home, Portfolio and Planning screens for up to 15 minutes. The task's acceptance criteria:
+*portfolio, planning and team data are pulled right after an invite or the first sign-in*, and *a newly
+invited client sees populated Home, Portfolio and Planning screens within about a minute, not 15*.
+
+- **C-19** — the household's data follows the first projection: once it gives the household a Salesforce
+  account or an Orion household, its portfolio, planning and team are pulled straight away. The first
+  sign-in asks again, whatever the data's age. The request is recorded on the household (survives a
+  restart, claimed once across instances); the scheduled passes stay the safety net. Readiness is
+  unchanged. New edge cases: a failed immediate pull, a household with nothing to pull yet, several
+  members at once.
+- **C-01** — the first successful authentication asks for that pull.
+- [data-model §1.3](/03-data/data-model/) — the household carries one due mark on
+  `ClientAccount` for all three, with its reason and request time.
+- No API field changes; OpenAPI is unchanged. ADR-054 is unchanged: it already makes the scheduled pass a
+  safety net, and this extends the same rule from the identity graph to the household's data.
+
+## Unreleased — invite and reset tokens travel in the URL fragment, 2026-11-18 (recorded 2026-12-04)
+
+**The links are `https://{mobile-host}/invite/#{token}` and `/reset/#{token}`.** Middleware has sent
+this form since 2026-11-19 (middleware #21, with the app change in onepoint-mobile #92); the bundle
+still said `/invite/{token}`. Code ahead of contract, written down here.
+
+- **Why:** a token in the path reaches the link host and can end up in its request logs; a fragment
+  never leaves the device. The paths stay, so the app associations and the fallback routes still match.
+- **What does not change:** the token, its storage and its rules (ADR-052); Salesforce merges the URL
+  as given; the redeem and complete routes.
+- **The app accepts only the fragment form.** No real invitation had been sent when it changed.
+- Recorded as *Amended 2026-11-18* notes, the earlier text left as it was: ADR-052 (and ADR-048's
+  boundary clause), A-01 and C-01 in 02-specify.md, `links/redeem`, `appLink` and `resetLink` in
+  openapi.yaml, and the `send-reset` sample in salesforce.md. `info.version` is unchanged: the fields
+  are the same strings, and Salesforce, which reads them, does not parse them.
+
+## Unreleased — Salesforce contract, 2026-12-02
+
+**`person-details` carries `orionHouseholdIds`, a list; `orionHouseholdId` is removed.** The household's
+Orion households (OnePoint's client entities), as bare ids. It is a household attribute: every member
+of a household sends the same list. The identity sync stores it on the household as
+`ClientAccount.orion_household_ids` ([data-model §1.1](/03-data/data-model/#11-clientaccount)),
+replacing the whole list on every sync. What the portfolio does with several is E07's
+([CHANGELOG](/05-specs/07-portfolio/changelog/)). No mobile-facing field changes; OpenAPI is unchanged.
+Supersedes the 2026-10-28 entry below.
+
+## Unreleased — behaviour change and contract amendment, 2026-10-22 (OpenAPI 1.3.0)
+
+**A password refused as previously used gets its own answer, `400 password_reused`.** Today every
+`INVALID_PASSWORD` from Salesforce becomes `password_policy`, so a client who re-enters an old password reads
+“Your password does not meet the account requirements” and has no way to tell what to change. Salesforce
+already says why (`UNKNOWN_EXCEPTION: invalid repeated password`, confirmed in a sandbox debug log and a live
+response); middleware now recognises that one reason on the password setter and answers
+“You’ve used this password before. Choose a different password.”
+
+- **Behaviour change** — C-01 / C-04 edge cases: `password_reused` for the repeated-password refusal;
+  `password_policy` keeps every other refusal, including an unrecognised reason. Both leave the token live.
+- **Salesforce pack** — §5.2 documents the `setPassword` call and its response mapping, with the observed
+  body. Asks Callaway to confirm the wording or give the refusal its own code.
+- **Contract amendment, not a behaviour change** — `POST /api/v1/links/complete` and the current
+  `LinkRedeemResponse` (`identityUsername`, `expiresIn`; `setPasswordUrl` removed) are added as middleware
+  has served them since `4ae8705`. That was code ahead of contract. Its `400 password_policy` and
+  `503 unavailable` are declared as served.
+- A-05, C-01 and C-04 no longer say an Auth0 set-password ticket is minted at click time.
+
+Open:
+
+- **App** — `password_reused` must be added to the app's error type, gateway allowlist and localised strings.
+  The app reads the code, not the message, so until then it shows its generic text for the new code.
+- **Security review** — that middleware handles the password in transit (the `/links/complete` design) has no
+  ADR in this copy of the bundle. A draft ADR-069 was discarded on 2026-10-22; one should be filed with
+  OnePoint security review.
+- `503` on `/links/complete` is what is served; whether the contract should keep it or the code move to
+  `500` (the status this contract uses elsewhere for a provider failure) is to be decided.
+- C-26's text still places the reset revocation at redemption only; the code also revokes before the password
+  is set. Not changed here.
+## Unreleased — Salesforce contract, 2026-10-28
+
+**`person-details` carries `orionHouseholdId`.** Callaway added it on 2026-10-27: the bare Orion
+household id from the household Account's `Orion_Household_Id__c`, `null` when there is none. The
+identity sync stores it on `ClientAccount.orion_household_id` ([data-model §1.1](/03-data/data-model/#11-clientaccount)),
+overwriting on every sync. No mobile-facing field changes; OpenAPI is unchanged. Recorded here because
+the identity sync is this pack's, and because the field arrived ahead of this entry — middleware landed
+it first (code ahead of contract).
+
 ## Unreleased — contract amendment, 2026-09-13 (OpenAPI 1.2.0)
 
 **`403` declared on all five client `/profile` routes.** C-06's last acceptance criterion —

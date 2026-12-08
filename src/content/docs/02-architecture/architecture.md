@@ -278,7 +278,7 @@ sequenceDiagram
 
 Normative IdP and story detail: [auth0.md](/04-integrations/auth0/) · [E02 Users](/05-specs/02-users/02-specify/).
 
-Advisor preview. Salesforce LWC calls `POST /api/v1/config/preview-session`, then iframes the returned `previewUrl` (Neopix-hosted web client). Same `/api/v1` APIs and effective flags as the real household; book-scoped only. Detail and delivery phasing: [ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface) · [E03](/05-specs/03-configuration/02-specify/).
+Advisor preview. Salesforce LWC calls `POST /api/v1/config/preview-session`, then iframes the returned `previewUrl` (Neopix-hosted web client). Same `/api/v1` APIs and effective flags as the real household; ~~book-scoped only.~~ *Proposed (ADR-070), on acceptance replaced by:* scoped to one household, read-only. Who may open it is decided in Salesforce by access to the "Invite Client to App" component ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed). Detail and delivery phasing: [ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface) · [E03](/05-specs/03-configuration/02-specify/).
 
 Login-as-client is for Auth0 admin principals only (audited `AdminImpersonationSession`, 60-minute idle end). It does not replace advisor LWC preview. No standalone admin SPA ([ADR-006](/01-constitution/constitution/#adr-006--all-advisor-and-admin-configuration-in-salesforce)).
 
@@ -413,7 +413,7 @@ Neopix must emit operational signals even before an APM vendor is chosen: authen
 | Stolen device refresh token | Platform secure storage plus revoke-all on password, email, disable, or remove |
 | Cross-household IDOR | JWT → ClientUser → parent-tree checks on every domain API |
 | Impersonation misuse | Admin-only role, durable audit, 60-minute idle end |
-| Advisor preview privilege escape | Household-scoped preview; no book elevation |
+| Advisor preview privilege escape | ~~Household-scoped preview; no book elevation~~ *Proposed (ADR-070), on acceptance replaced by:* Session scoped to one household, read-only, short TTL; person and household must be related. Which users may preview is enforced in Salesforce, not re-checked by middleware — a holder of the service key can preview any household ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed) |
 | Integration secret exfiltration | Secrets in Key Vault; read-only Salesforce sync user; limited write-back |
 | Vault download URL replay | Short-lived URLs with refresh on expiry |
 | Account enumeration via login | Opaque authentication errors |

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OnePoint Configuration API
-  version: 1.1.0
+  version: 1.1.1
   description: |
     Effective feature flags for the authenticated client household, plus an
     optional advisor preview session. Mobile consumes effective flags only —
@@ -78,6 +78,16 @@ paths:
         grant access outside the advisor's eligible book. Prefer read-only
         AuthZ for preview sessions.
 
+        Proposed (ADR-070), on acceptance the sentence on the book is
+        replaced by: the session must not grant access beyond the one
+        household it is issued for.
+
+        **Who may preview is decided in Salesforce** (ADR-070, Proposed): any
+        user with access to the "Invite Client to App" component. Middleware
+        does not check `actorSfUserId` against the household's advisory team;
+        it records the actor on the session and checks only that the Account
+        Ids are related to one another.
+
         **Works before anyone in the household has been invited** (ADR-058). When no client row
         exists, this call creates the wrapper and projects the household from
         Salesforce before issuing the session. It creates no Auth0 identity and
@@ -113,6 +123,16 @@ paths:
             Account Ids are not related to one another. Deliberately the same
             answer for both, so the endpoint cannot be used to map the org by
             guessing ids.
+
+            Proposed (ADR-070), on acceptance replaced by:
+            The Account Ids are not related to one another, or no acting user
+            was named. Unrelated ids are a 403 rather than a 404 deliberately,
+            so the endpoint cannot be used to map the org by guessing ids.
+
+            Not returned because the actor is outside the household's advisory
+            team (ADR-070, Proposed) - that is Salesforce's decision, made
+            before this call. The error `code` remains `outside_book` for
+            compatibility with existing callers.
           content:
             application/json:
               schema:
@@ -273,6 +293,12 @@ components:
           description: Orion child household Account Id. Carries the feature flags.
         actorSfUserId:
           type: string
+          description: |
+            Salesforce User Id of whoever opened the preview. Recorded on the
+            session and on every preview read, so it is required - a blank
+            value is a 403. It authorises nothing: who may preview is decided in
+            Salesforce (ADR-070, Proposed), and middleware does not check it
+            against the household's advisory team.
         ttlSeconds:
           type: integer
           minimum: 60
@@ -288,9 +314,20 @@ components:
           description: |
             Absolute HTTPS URL of the Neopix-hosted web preview client
             (ADR-047). Loaded in the Salesforce LWC iframe.
+
+            Shape: `{web client URL}/#previewToken={previewToken}&expiresAt={expiresAt}`.
+            The session travels in the URL **fragment**, which the browser never
+            sends to the web host, so the token stays out of its request logs and
+            the Referer header. Both values are percent-encoded; `expiresAt` must
+            keep its `+` offset sign encoded as `%2B`, or a fragment parser reads it
+            as a space and rejects the session. The web client reads only this
+            shape: a query string (`?token=`) is discarded and shows "Preview
+            expired".
         expiresAt:
           type: string
           format: date-time
         previewToken:
           type: string
-          description: Opaque token embedded in previewUrl or set as cookie by MW.
+          description: |
+            Opaque token, the same value carried as `previewToken` in the
+            previewUrl fragment. Sent by the web client as `Authorization: Bearer`.

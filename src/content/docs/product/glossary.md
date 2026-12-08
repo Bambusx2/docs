@@ -53,7 +53,7 @@ One-line definitions. Depth lives in the linked docs.
 | Effective flags | Resolved feature map on `/me` after platform ∩ firm ∩ book ∩ household merge ([ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution)) |
 | Household | CRM grouping of clients and financial accounts (Orion child Account is the usual flag/target unit) |
 | Person Account | Salesforce person record for a client; email aligns with Auth0 username on invite |
-| Book | Advisor’s book of business — households they may configure or preview |
+| Book | Advisor’s book of business — households they may configure ~~or preview~~. *Proposed (ADR-070):* preview eligibility is no longer book-based: it follows access to the "Invite Client to App" component ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed) |
 | portfolio_orion | Orion managed-AUM allocation taxonomy (Portfolio tab) |
 | planning_combined | eMoney planning allocation taxonomy (Planning tab) — never merged with Orion classes |
 | Action Required | Concrete client tasks (signatures, broken links, …) — not a generic inbox |

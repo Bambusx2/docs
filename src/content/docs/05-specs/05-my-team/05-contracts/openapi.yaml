@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OnePoint Team API
-  version: 1.0.1
+  version: 1.1.0
   description: |
     Advisory team for the authenticated client's household. Team membership is
     sourced from Salesforce AccountTeamMember.
@@ -48,6 +48,92 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/team/photos/{sfUserId}:
+    get:
+      tags: [Team]
+      summary: Advisor photo
+      description: |
+        MT-01 / MT-02. The photo of one team member, as the team pass downloaded it from
+        Salesforce. The app never calls Salesforce for it (ADR-001): the URL Salesforce sends
+        (`…file.force.com/profilephoto/…`) opens only with a Salesforce session, and without one
+        it redirects to the Salesforce login page.
+
+        Reached through `TeamMember.photoUrl`, which is present only when a photo is stored. The
+        app sends the same bearer token as for `/team`. An advisor preview token works too and is
+        scoped to the previewed household.
+
+        Served from the stored copy; no Salesforce call happens on this path, so there is no 503.
+        `404` covers both "not on this household's team" and "no photo stored", so the response
+        does not reveal which advisors exist elsewhere. The app shows initials on any non-200
+        (NFR-03).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: sfUserId
+          in: path
+          required: true
+          description: Salesforce User Id (18-char) of a member on the caller's household team.
+          schema:
+            type: string
+            minLength: 18
+            maxLength: 18
+        - name: v
+          in: query
+          required: false
+          description: |
+            Version of the stored photo, copied from `photoUrl`. It changes whenever the photo
+            changes, so the app can cache by URL. The server ignores it and always returns the
+            current photo.
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The photo.
+          headers:
+            ETag:
+              description: The photo version, the same value as `v`, quoted.
+              schema:
+                type: string
+            Cache-Control:
+              description: '`private, max-age=86400`.'
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: '`If-None-Match` matches the stored version. No body.'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: '`team_enabled` is false for the household (`feature_disabled`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            The user is not on the caller's household team, or no photo is stored for them
+            (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/team/{memberId}/meeting-types:
     get:
       tags: [Scheduling]
@@ -186,7 +272,15 @@ components:
           description: Present only when known; omit when missing.
         photoUrl:
           type: string
-          format: uri
+          format: uri-reference
+          example: /api/v1/team/photos/005Vr00000EYQwZIAX?v=3f9a1c0b7e2d4a65
+          description: |
+            Path to the member's photo on this API, relative to the API base URL:
+            `/api/v1/team/photos/{sfUserId}?v={version}`. Fetch it with the same bearer token as
+            `/team`. Omitted when no photo is stored, and the app shows `initials` (NFR-03).
+
+            Until 1.1.0 this was Salesforce's own URL, passed through unchanged. That URL opens only
+            with a Salesforce session, so the app could never load it and always showed initials.
         initials:
           type: string
           maxLength: 4

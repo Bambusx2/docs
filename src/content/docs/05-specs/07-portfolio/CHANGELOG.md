@@ -2,6 +2,176 @@
 title: "E07 Portfolio — Package Changelog"
 ---
 
+## Unreleased — UMA sleeves as accounts, 2026-12-08
+
+**Behaviour change; no contract shape change.** Rules in [02-specify.md UMA registrations and sleeves](/05-specs/07-portfolio/02-specify/#uma-registrations-and-sleeves);
+notes in P-02 to P-06. Task OP-120 (*"Show UMA sleeves separately, rolled up to the registration"*), decided 2026-12-08.
+
+**Why.** An interim decision of 2026-10-27, never recorded in this bundle, folded a UMA's sleeves into its custodial
+account and showed one account. Salesforce sends the sleeves but not the custodial account, so folding moved the money
+onto an account no Salesforce row names. On a production household (Orion 15745, reported 2026-12-04) 3.3M of 5.3M was
+left out, the sleeve rows showed no holdings or allocation, and the household allocation was refused.
+
+- **Each sleeve is an account**, with its own holdings, allocation, returns and value chart, linked by
+  `orionAccountExternalId` like any account. Nothing is merged across sleeves (P-06).
+- **The custodial account is never shown** (Orion `sleeveType` *Custodial account*), even when Salesforce sends it:
+  not listed (P-03), a 404 on every per-account route (P-04).
+- **No sleeve is filtered by its kind.** Distribution sleeves, income sweeps and others are shown when Salesforce sends
+  them; which sleeves a client sees is Salesforce's choice of rows (ADR-064).
+- **Display name of an account Orion manages under a model is Orion's `modelName`**; otherwise the Salesforce name
+  (P-03, P-04). Salesforce names all sleeves of a UMA alike.
+- **A registration's name is its type** (*Individual*, *IRA*, *Beneficiary IRA*), not the client's name, which is what
+  Orion's `registrationName` carries. This was wrong before this change too.
+- **Household allocation is the sum of the visible accounts' slices** (P-02), not Orion's rollup for the whole Orion
+  household. An Orion account no visible account links to no longer makes the household allocation `unavailable`.
+- **A registration's return stays Orion's for the whole registration**; it is not computed from its sleeves (P-05).
+- **Grouping by registration uses the existing `registrationId`.** No field is added, so OpenAPI 2.1.0 is unchanged in
+  shape; only the descriptions of `RegistrationSummary.name`, `FinancialAccountSummary.displayName` and the household
+  allocation level now say where the values come from.
+- **Unchanged:** the masked account number, as Salesforce sends it, even where the source number carries a suffix.
+- **Superseded:** the folded custodial `YTD` exception recorded 2026-12-07 and 2026-12-08 under the performance source
+  entry below, and the "one exception to no fallback between sources" with it.
+- **Refused returns stay per account and registration** (recorded 2026-12-07 below). On staging one distribution sleeve
+  and one ordinary account always answer on another `calculatedPerformanceOptionId` than the configured basis; what
+  that offset means is an open question for Orion.
+- **What the app shows for a UMA.** As many accounts as Salesforce sends sleeves, grouped under one registration by
+  `registrationId`. A cash sleeve reads 100% Cash when Orion holds its positions, and `unavailable` when Orion holds
+  none, whatever balance Salesforce gives it.
+
+## Unreleased — performance source setting; Last Year from Orion, 2026-12-04
+
+**Behaviour change; no contract change.** Rules in [02-specify.md P-05](/05-specs/07-portfolio/02-specify/#p-05--see-portfolio-and-account-performance).
+
+**Authority: the client meeting of 2026-12-02** (Fathom notes, mailed the same day). The Fathom notes read: *"The 'Last Year
+Performance' graph is empty. Salesforce only provides 'last 12 months' data, while the requirement is for
+the previous calendar year. Ingsoftware will update the graph to pull data directly from Orion."* The
+attendees also agreed that both periods come from Orion by default, with Salesforce kept as a configured
+alternative.
+
+- **`LAST_YEAR` is the previous calendar year: confirmed.** It was an assumption with an open item since
+  1.1.0. That item is closed in [01-overview.md §9](/05-specs/07-portfolio/01-overview/#open-items).
+- **Why the change.** For a household whose accounts are Salesforce's (Salesforce is the base under ADR-064),
+  the build served Salesforce's YTD and **no** `LAST_YEAR` at any level. Salesforce has no
+  prior-calendar-year figure (its `oneYear` is a rolling twelve months). Orion's figures, which the pull
+  already fetched for all three levels, were discarded. So the Last Year bar of P-11 was missing for
+  practically every client.
+- **New setting `Portfolio__PerformanceSource`: `Orion` (default) or `Salesforce`.** It names one system
+  for **both** periods at every level, so the two P-11 bars never come from two systems.
+  - `Orion`: both periods from Orion. On Salesforce account rows the figures are attached through
+    `orionAccountExternalId`.
+  - `Salesforce`: today's behaviour, where YTD is Salesforce's and `LAST_YEAR` is `unavailable` - except
+    a household Salesforce sends no account for, whose returns are Orion's under either value: Salesforce's
+    household YTD for it, shown before, is not.
+- **No fallback between sources.** Under `Orion`, an account with no Orion figure is `unavailable` even
+  when Salesforce has a YTD for it.
+- **A change of the setting** takes effect after a restart, at each household's next portfolio sync. The
+  other source's figures are then removed.
+- P-05's clause *"if Orion does not in fact serve performance, it falls back to Salesforce"* is now
+  answered: Orion serves it, and the fallback is the setting.
+- **The YTD bar also moves to Orion by default**, as agreed at the meeting. Until now it was Salesforce's
+  on Salesforce-based households, so the YTD return a client sees can change at the first sync after
+  release.
+- *Recorded 2026-12-07* (middleware PR #40 review), as P-05 notes: returns Orion answers on the wrong
+  calculation basis keep the last returns of that household, account or registration alone, as a sync
+  Orion did not answer; and a household Salesforce sends no account for keeps its Orion portfolio and
+  returns until Orion answers, with an Orion id of its own; is emptied when Orion answers but cannot
+  complete it, or without one; and on the sync it loses the Salesforce accounts it had, its accounts,
+  holdings and returns go, as before (a household return refused for its basis keeps its last, if Orion wrote it). Under `Salesforce`, `LAST_YEAR` and registration returns are still Orion's for such a household, and a folded custodial `YTD` is Orion's under either source. Never returns beside an emptied account list.
+  *(The folded custodial `YTD`: superseded 2026-12-08 — UMA sleeves as accounts, above.)*
+- *Recorded 2026-12-07* (middleware PR #40 review), as P-05 notes: under `Salesforce` a custodial account
+  a UMA registration's sleeves fold into keeps Orion's registration YTD, labelled Orion, as before this
+  release - the one exception to no fallback between sources.
+  *(superseded 2026-12-08 — UMA sleeves as accounts, above: nothing is folded, so there is no such exception.)*
+
+## Unreleased — replaced P-07 text restored, 2026-12-04
+
+**Editorial; no behaviour or contract change.** The Home portfolio summary change (2026-11-09)
+reworded three P-07 lines in place. The original wording is back, each line followed by an
+*Amended 2026-11-09* note saying it covers the allocation and that the summary has its own rules.
+The E04 overview's "Portfolio allocation teaser" row is restored the same way.
+
+## Unreleased — several Orion households per household, 2026-12-02
+
+**One OnePoint household is one or more Orion households — its client entities.** Salesforce now sends
+`person-details.orionHouseholdIds`, a list, and has removed `orionHouseholdId`, which carried one id
+from the wrong field. A client usually has one to three Orion households, sometimes a dozen.
+Rules in [02-specify.md Several Orion households](/05-specs/07-portfolio/02-specify/#several-orion-households-client-entities).
+
+- **The household's Orion figures are one calculation over all of them.** Its return (P-05, P-11, where
+  Orion supplies it) and its value chart come from one Orion `Reporting/Scope` call over every id,
+  which Orion computes as one portfolio ([orion.md §4](/04-integrations/orion/#4-data-flow)).
+  Before, the middleware asked per Orion household: with several, it kept the first household return it
+  met and drew no value chart at all.
+- **Verified on Orion staging, 2026-12-02,** on 10824 + 26102 and on 13032 + 36872 (every id of one
+  sandbox household): the combined call's market values and cash flows equal the sum of the
+  per-household answers, and its IRR is one return for the whole, not either household's. An Orion
+  household with no value on a date (36872 before it held anything) simply adds nothing to that date.
+- **An Orion household Orion does not know** (31072 of the sandbox test household, on staging) fails
+  the whole Orion call. The household return and value chart are then `unavailable` (NFR-03), never
+  computed over part of the money; everything per registration and account is still shown.
+- **Added 2026-12-03, from the middleware review:** an element Salesforce sends that is not an Orion
+  id is treated the same way (dropped, household return and value chart `unavailable`;
+  data-model §1.1 `orion_household_ids_incomplete`), so a malformed id cannot shrink the household
+  to part of its money. And when Orion knows **none** of a household's Orion households, nothing from
+  Orion is shown for it rather than the last projection — Orion *not answering* still keeps it.
+- **Added 2026-12-04, from the review of middleware PR #37:** "does not know" is only Orion's own
+  *Object does not exist* page; any other failure (5xx, timeout, a 404 without that page) is *not
+  answered*, and then the household keeps its whole last projection — nothing is computed over the
+  Orion households that did answer. "Knows none" means every one answered *Object does not exist*.
+  The household **allocation** is `unavailable` whenever the household return and chart are. A
+  household with no Salesforce accounts and not every Orion household known is left as it was. And
+  data-model §1.1: when `person-details` does not carry `orionHouseholdIds` at all, the stored list
+  is kept (the single `orionHouseholdId`, if sent, stands in), so a field not yet deployed cannot
+  unlink every household; the old column stays for one release.
+- **Added 2026-12-04, from the approval of middleware PR #37:** a pass in which Orion knows **no** id it
+  was asked about clears nothing and raises an error (Orion pointed at the wrong environment or firm,
+  not every household gone). And `orionHouseholdIds: null` is *not said*, like the field missing; only
+  `[]` is "none", which is what Salesforce sends (sandbox, 2026-12-03).
+- Registrations, accounts and holdings are unchanged: each belongs to one Orion household.
+- **No response shape changes; OpenAPI is unchanged.**
+
+Supersedes the household-key paragraph of the 2026-10-28 entry below.
+
+## Unreleased
+
+**2026-11-09 — Source and As of under every portfolio widget (spec 1.2.0, contract 2.1.0).** Rules in
+[02-specify.md Source and As of](/05-specs/07-portfolio/02-specify/#source-and-as-of).
+
+- **`sourceLabel` on every payload, required.** The household summary takes Callaway's new
+  `portfolio.dataSource` as sent (default `Orion` when absent or blank, applied by the middleware at
+  answer time). Everything the Orion sync pulls is always `Orion`. P-03 and P-04 no longer fix the label
+  in the story text.
+- **Date (behaviour change).** A household whose Salesforce performance block has no `asOf` was skipped
+  and answered `503`/`404`; it is now served, dated by its last sync. `performance.asOf` is kept as
+  given when present, even when old. NFR-02 now names both rules.
+- **Registration tier and value history declared.** The middleware has served
+  `GET /portfolio/registrations/{registrationId}`, `level=registration` + `registrationId` on allocation
+  and performance, `registrationId` on `FinancialAccountSummary`, and `GET /portfolio/value-history`
+  since late September / October. That is code ahead of contract; 2.1.0 writes the shapes down so the
+  `sourceLabel` change can cover them. **Their stories are still owed** in 02-specify.md: the contract
+  describes what is served, not yet what was agreed.
+
+**2026-11-03 — Home carries the household summary (P-07).** The Home screen called both `GET /home` and
+`GET /portfolio/summary`. `GET /home` now also serves `portfolioSummary`, in the P-01 shape and under
+P-01's rules, independent of allocation. It is omitted when portfolio is disabled, the household has
+never been synced, or it has no accounts ([data-model.md §12.2](/03-data/data-model/)). P-01 and
+its route are unchanged. Additive: no existing client breaks.
+## Unreleased — 2026-10-28
+
+**The Orion pull is keyed on `ClientAccount.orion_household_id`**, delivered by Salesforce as
+`person-details.orionHouseholdId` ([orion.md §4](/04-integrations/orion/#4-data-flow)). It
+replaces the plan to resolve each Client Entity's Orion household through Orion itself. A household
+with a null id gets the Salesforce portfolio only; an id two households share is withheld from both.
+
+**Salesforce owns the account rows; Orion attaches to them.** Accounts, balances, P-01's headline and
+P-05's YTD come from `/mobile/v1/financial-accounts`. Orion's holdings (P-06) and allocation (P-02)
+are placed under the Salesforce account whose `orionAccountExternalId` names the Orion account. No
+response shape changes; OpenAPI is unchanged.
+
+**Open, for P-05:** performance is Salesforce's on such a household, and Salesforce carries no
+`LAST_YEAR` and no chart series — so P-05's second bar and P-11's points are `unavailable` there until
+it is decided whether Orion supplies those two alongside Salesforce's YTD.
+
 ## 1.1.2 — 2026-09-12
 
 **The deprecated 1.0.0 performance path is deleted.** 1.1.0 added

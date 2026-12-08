@@ -44,7 +44,7 @@ E10 establishes the attention surface: **middleware computes open alerts from up
 | Measure | Target | Evidence |
 |---|---|---|
 | Badge | Matches open alert count (`status = open`) | §8 Path 1 · **AR-01** · **NFR-02** |
-| Home list | Same open items as badge; title **Action Required** | §8 Path 1 · **AR-02** |
+| Home list | Same open items as badge; title **Action Required**. *Amended 2026-10-30:* the action-type subset of the badge's set ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)) | §8 Path 1 · **AR-02** |
 | Deep links | Correct domain screen per `alertType` | §8 Path 2 · **AR-03**, **AR-05**, **AR-07** |
 | Resolve | Clears when underlying issue fixed; badge decrements | §8 Path 3 · **AR-08** |
 | Refresh | New alerts after sync / pull-to-refresh | §8 Path 3 · **AR-09** |
@@ -64,6 +64,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 - Alert types: `linked_account_broken`, `profile_proposal_decided` (**AR-05**, **AR-07**)  
 - Recompute and resolve on upstream change (**AR-08**, **AR-09**)  
 - Empty state when nothing pending  
+- *Added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* arrival types `insight_published`, `document_uploaded` (**AR-15**, **AR-16**) — on the bell and the full alert list; not on Home since 2026-10-30  
 
 ### Should
 
@@ -90,7 +91,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 | Client label | **Action Required** (Home section); backend entity `Alert` |
 | Alert set | Concrete tasks only per [ADR-016](/01-constitution/constitution/#adr-016--v1-action-required--concrete-items-only) — no advisor-authored custom tasks until follow-up ADR |
 | Notification surface | In-app bell badge only this delivery ([ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope)) |
-| Bell tap | Navigates to Home scrolled to **Action Required** (same open set as **AR-02**) |
+| Bell tap | Navigates to Home scrolled to **Action Required** (same open set as **AR-02**). *Note 2026-10-30:* Home no longer holds the full set, so the bell's destination must show the full `GET /api/v1/alerts` list (**AR-01**) |
 | Empty state | Badge hidden; Home section shows **You're all caught up** |
 | Computation | Middleware-computed from synced SF, vault, eMoney data ([computation.md](/05-specs/10-alerts/05-contracts/computation/)) |
 | Persistence | Virtual compute at read time ([ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model) Accepted); dismiss state for informational alerts may be stored in middleware |

@@ -7,6 +7,13 @@ title: "E06 Insights & Commentary — Package Changelog"
 No version number and no date: the root bundle has not been re-released, and a pack must not claim
 a released number ahead of it.
 
+**2026-09-15, recorded 2026-12-04 — opening Insights clears the new-articles alert.** Under
+[ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push),
+new articles show on the bell as `insight_published` ([10-alerts AR-15](/05-specs/10-alerts/02-specify/#ar-15--see-newly-published-insights)).
+**IC-01** gains one line: opening the first page marks Insights seen, up to the newest article on it;
+later pages, an empty page, the Home preview and an impersonated session mark nothing. **IC-04** stays
+Won't, with a note pointing to AR-15. openapi.yaml unchanged.
+
 **The feed is real now, and three rules did not survive contact with it.** OnePoint published
 `https://www.onepointbfg.com/news/rss.xml` — HubSpot RSS 2.0, ten items, no archive. `feed.md` §4.1
 already names RSS as an input, so nothing here is a new integration; what changed is that the

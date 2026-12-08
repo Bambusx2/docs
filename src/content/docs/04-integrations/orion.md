@@ -66,6 +66,18 @@ flowchart LR
 
 Join on the Orion ID carried in Salesforce, exposed on Callaway's `/mobile/v1` endpoint. Where the account-level Orion ID is absent, fall back to the under-management flag ([ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)) — **never to the masked account number**, which [ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits) cut to three digits.
 
+**Household key.** The pull asks Orion about every id in `ClientAccount.orion_household_ids` ([data-model §1.1](/03-data/data-model/#11-clientaccount)), which Salesforce delivers as the list `orionHouseholdIds` on `/mobile/v1/person-details` (2026-12-02; it replaced the single `orionHouseholdId`). One OnePoint household is **one or more** Orion households — its client entities. A household with an empty list is not asked about; an id two households share is asked about for neither.
+
+**Household-level figures are one Orion calculation over all of them.** The household's return (P-05, P-11, where Orion supplies it) and its value chart (`GET /portfolio/value-history`, household scope) come from **one** `POST /Reporting/Scope` with `"entity": "Household"`, every usable id of the household in `entityIds`, and the calculations **not** wrapped in a `Household` grouping. Orion then treats the ids as one portfolio: *"When multiple entityIds are provided the calculation will reflect aggregating them together into a single unit unless the Calculation Objects tell us to split them up in some way"* ([Reporting/Scope guide](https://developers.orionadvisor.com/guides/reporting/)). Middleware never sums, averages or picks between per-household returns or series. Registration and account figures are asked per Orion household as before; each belongs to exactly one.
+
+*Verified against Orion staging, 2026-12-02*, on two pairs: 10824 + 26102 (two of sandbox household `001Vr00000umhsxIAA`'s three ids), and 13032 + 36872 (every id of one sandbox household, so the comparison covers its whole Orion portfolio). On both, the ungrouped call answered one value per calculation; its market values and cash flows equalled the sum of the grouped answers; its IRR lay between the households' own IRRs and equalled neither — one return for the combined portfolio.
+
+**A household with no value on a date is not a failure.** 36872 had no market value on 31 December 2025 (`value: null` in the grouped answer) — it held nothing in Orion yet. The ungrouped call still answered that date, with 13032's value alone: money that did not exist yet is not in the total, which is right for the value chart. Only a call that fails outright makes the household figures `unavailable` (below).
+
+**An id Orion does not know fails the whole call.** Orion answers `404 Object does not exist` for the call, not just that id (staging, 2026-12-02: 31072 of `001Vr00000umhsxIAA`'s three). The household's figures that need every id — its return and its value chart — are then `unavailable` rather than computed over the ids that answered: a part of the money shown as the whole is the partial figure NFR-03 rules out. The unknown id is logged; the other ids' registrations, accounts, holdings and allocation are still pulled. The same applies when an id is withheld because another household shares it.
+
+**Account key.** An Orion account is matched to its Salesforce financial account through `orionAccountExternalId` on `/mobile/v1/financial-accounts` (`FinServ__SourceSystemId__c`, `Account-{firmId}-{accountId}`). Salesforce owns the account rows, balances, P-01's headline and P-05's YTD; Orion's holdings and allocation hang off the matched Salesforce account. An Orion account no Salesforce account links to is not displayed. *Amended 2026-12-04:* P-05's returns, YTD and Last Year, at household, registration and account level, are Orion's by default and hang off the matched Salesforce account in the same way. Salesforce's YTD is served only under `Portfolio__PerformanceSource=Salesforce` ([07-portfolio P-05](/05-specs/07-portfolio/02-specify/#p-05--see-portfolio-and-account-performance)).
+
 ---
 
 ## 5. Sync cadence & `data_as_of`
@@ -92,7 +104,7 @@ Join on the Orion ID carried in Salesforce, exposed on Callaway's `/mobile/v1` e
 
 Field maps: [data-model.md](/03-data/data-model/) · work package: [E07 salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/).
 
-NW: Orion AUM from SF contributes to middleware NW formula ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)); Planning never uses Orion allocation taxonomy ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)).
+NW: Orion AUM from SF contributes to middleware NW formula ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)) — proposed: to Salesforce's `householdNetWorth` instead, which middleware serves as published ([ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)); Planning never uses Orion allocation taxonomy ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)).
 
 ---
 

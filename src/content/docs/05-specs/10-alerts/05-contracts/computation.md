@@ -11,6 +11,12 @@ Alerts are **computed in middleware** from synced upstream data at read time (pr
 > §3 identity scheme specified, §5 dismiss state generalised. Technical amendments only; no
 > client-facing scope changed. See [CHANGELOG](/05-specs/10-alerts/changelog/) 1.0.2.
 
+> **Amended 2026-09-15, recorded 2026-12-04** — two arrival types, `insight_published` (**AR-15**) and
+> `document_uploaded` (**AR-16**), under [ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push):
+> rows added to §1, §1.1 and §2, and the new §2.2. **2026-10-27:** `document_uploaded` is one row per
+> document (§2.2). **2026-10-30:** Home carries the action types only (§4.1). See the
+> [CHANGELOG](/05-specs/10-alerts/changelog/).
+
 ---
 
 ## 1. Inputs
@@ -23,6 +29,8 @@ Alerts are **computed in middleware** from synced upstream data at read time (pr
 | Salesforce `Mobile_Profile_Proposal__c` + staff decision events | `profile_proposal_decided` |
 | eMoney plan `asOf` (via SF) | `planning_update` (Should — **not emitted**, see §2) |
 | Feature flags (`documents_enabled`, `planning_enabled`, etc.) | Gate emission |
+| Published `InsightArticle` rows ([data-model §6.1](/03-data/data-model/)) and `ClientUser.insights_seen_at` | `insight_published` — *added 2026-09-15* |
+| Vault `Document` rows ([data-model §5.1](/03-data/data-model/)), `ClientUser.documents_seen_at` and, since 2026-10-27, `ClientDocumentSeen` (§5.3) | `document_uploaded` — *added 2026-09-15* |
 
 ### 1.1 Flag gating, per type
 
@@ -36,6 +44,8 @@ not emitted. Anything else puts a task in the badge that the client cannot reach
 | `missing_required_field` | `profile_enabled` | **C-05** gates the My Profile surface, so it gates **C-08**'s missing-field form |
 | `profile_proposal_decided` | `profile_enabled` | Same surface — **C-25**'s decision detail |
 | `planning_update` | `planning_enabled` | Not emitted this delivery regardless (§2) |
+| `insight_published` | `insights_enabled` | **IC-01** is the destination — *added 2026-09-15* |
+| `document_uploaded` | `documents_enabled` | **DOC-02** is the destination — *added 2026-09-15* |
 
 Stated here because the table in §2 previously read "—" for the two profile types, which is true of
 the *emission condition* and not of visibility.
@@ -51,6 +61,8 @@ the *emission condition* and not of visibility.
 | `missing_required_field` | Person Account missing required fields per **AR-06** (Should — with **C-08**) | Fields populated in SF after sync | `profile_enabled` |
 | `profile_proposal_decided` | Staff approve or reject on a proposal, and the client has not seen it | Client dismisses **or** views the decision detail — the same fact, one stamp (§5) | `profile_enabled` |
 | `planning_update` | Plan `asOf` changed since last ack | Client dismisses or new ack after next change | `planning_enabled` |
+| `insight_published` *(added 2026-09-15)* | A published, non-retired article is newer than the client's Insights mark (§2.2) | Client opens the first page of **IC-01**, or dismisses | `insights_enabled` |
+| `document_uploaded` *(added 2026-09-15)* | A document the client did not upload is newer than the client's Documents mark (§2.2) | Client opens **DOC-02**, or dismisses. *Amended 2026-10-27:* per document — the client opens that document, or dismisses that row | `documents_enabled` |
 
 > `document_signature_pending` is **V2**. DocuSign and interim signing left V1, so **AR-04** is
 > Won't and **DOC-03** — the screen the alert deep-links into — is Won't with it. The rule is struck
@@ -78,6 +90,48 @@ the *emission condition* and not of visibility.
   or a configured required field with no client-safe label, produces no alert and is logged instead.
   Two unkeyable rows of one type would otherwise collide onto one id (§3), and an unlabelled field
   would put configuration spelling in front of a client (**AR-02**).
+
+### 2.2 Arrival types — added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)), recorded 2026-12-04
+
+`insight_published` and `document_uploaded` report an **event** — something arrived — not a state. An
+article stays published whatever the client does, so "emit while true" would emit forever. Each is
+measured against a per-client **mark** instead.
+
+**The mark.** `ClientUser.insights_seen_at` and `ClientUser.documents_seen_at`. One field per domain is
+both the emission threshold and the dismiss state, so the badge and the screen cannot disagree.
+
+**The floor is activation.** A mark that was never set means "never looked", not "everything is new".
+The threshold is the later of the mark and `ActivatedAt`; with neither, nothing is emitted. Otherwise
+the first Home a new client loads would announce the whole back catalogue.
+
+**`insight_published`:**
+
+- One row per client, with no `relatedEntityId`; the row names the count. An article opens in a WebView
+  on its own URL and there is no per-article screen, so N rows would carry N identical links.
+- Counted: published, non-retired articles with `published_at` after the threshold. `createdAt` is the
+  newest of them.
+- The mark moves to the newest article **on the page shown** — not the clock, because the projection
+  lags the feed — and only on the first page of **IC-01**, only when the page is not empty, and never
+  for an impersonated session. A dismiss moves it to the row's `createdAt`, the newest article the
+  row counted.
+
+**`document_uploaded`, as decided 2026-09-15:** one row per client, no `relatedEntityId`, deep link to
+the list, cleared by a read of **DOC-02** (not the **DOC-04** archive) or a dismiss.
+
+*Amended 2026-10-27 — one row per document.*
+
+- One row for each document that is not archived, was not uploaded by the client (an unreported
+  uploader counts as the client's), has `uploaded_at` after the threshold, and has no `ClientDocumentSeen`
+  row for this person. Newest first.
+- `relatedEntityId` = the document id; `actionDeepLink` = `onepoint://documents/{id}`; `createdAt` =
+  `uploaded_at`.
+- Resolved per person and per document: opening it (`POST /api/v1/documents/{id}/seen`) or dismissing
+  the row writes one `ClientDocumentSeen` row. A second write of the same pair is a success, not an
+  error, and the row then stops being derived, so a second dismiss is `404` (§5.1).
+- **Reading DOC-02 no longer resolves anything**, and `documents_seen_at` is no longer written. It stays as
+  the floor, so what it already marks as seen is not announced again after the change.
+- The documents list carries `isNew` per row by exactly this rule, so a row marked new and an open alert
+  always agree.
 
 ---
 
@@ -132,6 +186,20 @@ a refactor.
   a client must act on within a day. This puts the broken connection above the two informational types
   in the sort, which is the ordering **AR-10**'s "lower priority than **AR-05**–**AR-07**" implies for
   the set as a whole.
+- *Amended 2026-09-15:* `insight_published` and `document_uploaded` are `info`.
+  `totalOpenCount` counts them like any other open alert.
+
+### 4.1 Home carries the action types — 2026-10-30
+
+`actionRequired` on `GET /api/v1/home` is the open set above **filtered to the action types**: every
+type that is not an arrival (§2.2). Today that is `linked_account_broken`, `missing_required_field`,
+`profile_proposal_decided` and `planning_update`. It is defined as the complement of the arrival types,
+not as a list of its own, so a new type reaches Home unless it is decided to be an arrival.
+
+- Same sort as the full list; empty slice → `actionRequired` omitted.
+- `notificationSummary` on `/home` is the summary of the **full** set, so the badge still equals
+  `GET /api/v1/alerts`, and Home's list is a subset of both
+  ([NFR-02](/05-specs/10-alerts/02-specify/#non-functional-requirements)).
 
 ---
 
@@ -168,6 +236,12 @@ is no existing column that means "this client acknowledged this plan version".
 The other two Must types are **not** dismissible and answer `409`. A broken connection and an empty
 required field are conditions in upstream data; a dismiss would have to store a suppression that the
 next sync could not clear, which is the persisted model ADR-036 defers.
+
+*Added 2026-09-15:* both arrival types are dismissible — it is the only resolution they have, since nothing
+upstream ever clears them. `insight_published`'s dismiss state is `ClientUser.insights_seen_at`;
+`document_uploaded`'s was `documents_seen_at` and, *since 2026-10-27*, is one `ClientDocumentSeen` row per
+person and document ([data-model §5.3](/03-data/data-model/)), the same row opening the document
+writes. Still no alert table.
 
 ---
 

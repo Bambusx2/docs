@@ -1,10 +1,40 @@
 openapi: 3.1.0
 info:
   title: OnePoint Planning API
-  version: 1.1.0
+  version: 1.5.0
   description: |
     eMoney-backed financial planning for the authenticated client household.
     Read data from Salesforce (eMoney sync). Link and relink via eMoney WebView.
+    Proposed (ADR-072): link and relink via eMoney's UI Components in a
+    WebView.
+
+    Version 1.5.0 (draft) is additive:
+      - POST /planning/linked-accounts/refresh asks Salesforce to refresh the
+        household from eMoney after the client linked or repaired accounts,
+        so they appear before the daily sync. 202 with no body;
+      - link_service_unavailable is also declared on it.
+
+    Version 1.4.0 (draft, ADR-072 Proposed) is additive:
+      - POST /planning/link-session issues the session eMoney's UI Components
+        need (a user-scoped eMoney token and where to send it). It serves
+        PL-09 and PL-10 both, and is called again for a fresh token;
+      - 503 link_service_unavailable when eMoney's token service fails;
+      - POST /planning/link-institution is deprecated. No eMoney WebView URL
+        was ever supplied, so it has only ever answered 403 link_unavailable.
+
+    Version 1.3.0 (2026-11-09): the 403 carries a code for each reason
+    (feature_disabled, no_plan, no_expenses, no_goals, link_unavailable)
+    instead of feature_disabled for the first four. Same status; a client
+    that only checks the status is unaffected.
+
+    Version 1.2.0 (2026-11-09) is additive:
+      - every section carries a required sourceLabel, the system the figures
+        came from (see the SourceLabel schema);
+      - dataAsOf is required on every section: when the source gives no date
+        (plan.as_of is null today) it is the household's last planning sync;
+      - GET /planning/net-worth, the book-wide read Salesforce calls with the
+        service credential, is declared. The middleware has served it since
+        2026-10; this writes it down.
 servers:
   - url: https://{host}
     variables:
@@ -86,11 +116,49 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/planning/net-worth:
+    get:
+      tags: [Salesforce actions]
+      summary: Net worth for every household (Salesforce caller)
+      description: |
+        PL-02 across the book. Called by Salesforce with the service API key
+        as a bearer, not by the app; a client token is a 401. Paged; hasMore
+        and total let the caller tell whether it has the whole book.
+        A household whose figures cannot be served appears with its id only.
+      security:
+        - serviceAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: One page of households.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdNetWorthList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/v1/planning/link-institution:
     post:
       tags: [Planning]
-      summary: Start institution link flow
-      description: PL-10. Returns eMoney WebView URL.
+      summary: Start institution link flow (deprecated)
+      description: |
+        PL-10 before ADR-072. Returns an eMoney WebView URL. No URL was ever
+        supplied, so this has only answered 403 link_unavailable. Replaced by
+        POST /planning/link-session; removed once ADR-072 is Accepted and the
+        app has moved.
+      deprecated: true
       security:
         - bearerAuth: []
       responses:
@@ -104,18 +172,133 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/planning/link-session:
+    post:
+      tags: [Planning]
+      summary: Session for eMoney's linking components
+      description: |
+        PL-09 and PL-10 (ADR-072, Proposed). Returns what the WebView page
+        passes to eMoney's UI Components: a short-lived eMoney token scoped to
+        this client's eMoney user, the eMoney user id, and where the
+        components send their requests. The components then call eMoney
+        directly from the device; nothing they do passes through middleware.
+
+        Call it again for a fresh token. The page asks for one a minute
+        before expiresAt, and on the components' token events; each call
+        mints a new token, and the session is never stored server-side.
+
+        The response carries credentials. It is sent with
+        Cache-Control: no-store, and the app keeps it in memory only and
+        never puts it in a URL.
+
+        No request body: the client and its eMoney user come from the
+        bearer token, never from the request.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: A linking session.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/LinkServiceUnavailable'
+  /api/v1/planning/linked-accounts/refresh:
+    post:
+      tags: [Planning]
+      summary: Refresh the household's linked accounts from eMoney
+      description: |
+        PL-09 and PL-10. The app calls it once when the linking screen closes
+        after the page reported a change. Middleware asks Salesforce to queue
+        the household's eMoney refresh (account-actions refreshEmoney), which
+        runs asynchronously; new accounts appear in GET
+        /planning/linked-accounts after it and the next planning sync.
+
+        202 means the refresh is queued, or one queued for this household
+        within the configured cooldown already covers it. It does not mean
+        the refresh succeeded: Salesforce records that on the household.
+
+        No request body: the household comes from the bearer token.
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Refresh queued, or already queued within the cooldown. No body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/LinkServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    serviceAuth:
+      type: http
+      scheme: bearer
+      description: The Salesforce service API key, sent as a bearer.
   responses:
     Unauthorized:
       description: Missing or invalid token.
     Forbidden:
-      description: planning_enabled or section flag false.
+      description: |
+        Planning is not shown. The code says why, so the app can pick the
+        empty state (PL-01, 1.3.0):
+          - feature_disabled: planning_enabled or the section flag is false.
+          - no_plan: no eMoney plan synced for this household yet.
+          - no_expenses: the plan exists and has no expense rows (PL-06).
+          - no_goals: the plan exists and has no goals (PL-07).
+          - link_unavailable: no institution link is configured (PL-10).
+            Proposed (ADR-072), on acceptance replaced by: linking is not
+            available for this client (PL-09, PL-10): eMoney linking is not configured, or eMoney has
+            no client, or more than one, with exactly this client's email,
+            or eMoney refuses a token for this client's user and a fresh
+            search finds the same user. Not retryable: after such a refusal
+            it is answered for 15 minutes without calling eMoney.
+            On POST /planning/linked-accounts/refresh: an impersonated
+            session, or a household Salesforce cannot refresh from eMoney
+            (no eMoney id, or one shared with another household).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    LinkServiceUnavailable:
+      description: |
+        link_service_unavailable - eMoney's client search, aggregation
+        enrolment or token service did not answer, or refused the request;
+        or, on POST /planning/linked-accounts/refresh, Salesforce did not
+        queue the refresh. Retryable; carries the { code, message }
+        envelope. The upstream error detail is logged by code only and never
+        returned. Declared on POST /planning/link-session and
+        POST /planning/linked-accounts/refresh only.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [feature_disabled, no_plan, no_expenses, no_goals, link_unavailable, link_service_unavailable]
+        message:
+          type: string
+          description: Display text; branch on code, never on this.
     Money:
       type: object
       required: [amount, currency]
@@ -125,23 +308,93 @@ components:
         currency:
           type: string
           default: USD
-    NetWorth:
+    SourceLabel:
+      type: string
+      description: |
+        The system the figures in this section came from, shown as "Source"
+        under the widget. Free text: displayed as given, never switched on.
+          - Every planning section: Salesforce's financialPlanning.dataSource
+            as sent; when it sends none, the configured default ("eMoney"
+            unless changed).
+          - Net worth composed by Salesforce (ADR-071): portfolio.dataSource
+            as sent; when it sends none, the configured default ("Orion"
+            unless changed).
+          - Net worth composed by the middleware (ADR-060): "Orion + eMoney"
+            unless changed.
+        Always present.
+      example: eMoney
+    DataAsOf:
+      type: string
+      format: date-time
+      description: |
+        The date the source gives the figures. When it gives none, the time
+        the middleware last synced the household's planning data.
+    HouseholdNetWorth:
       type: object
-      required: [netWorth, totalAssets, totalLiabilities, dataAsOf]
+      required: [sfAccountId, sourceLabel]
       properties:
+        sfAccountId:
+          type: string
         netWorth:
           $ref: '#/components/schemas/Money'
         totalAssets:
           $ref: '#/components/schemas/Money'
         totalLiabilities:
           $ref: '#/components/schemas/Money'
+        dataAsOf:
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
+      description: |
+        Each figure is omitted, never null and never zero, when it cannot be
+        served; dataAsOf is then omitted too.
+    HouseholdNetWorthList:
+      type: object
+      required: [households, total, limit, offset, hasMore]
+      properties:
+        households:
+          type: array
+          items:
+            $ref: '#/components/schemas/HouseholdNetWorth'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    NetWorth:
+      type: object
+      required: [dataAsOf, sourceLabel]
+      description: |
+        Each of netWorth, totalAssets and totalLiabilities is served or
+        omitted on its own: absent, never null and never zero, when it cannot
+        be served (ADR-060, ADR-071). A real zero is a present 0.
+      properties:
+        netWorth:
+          $ref: '#/components/schemas/Money'
+          description: |
+            portfolio.householdNetWorth, calculated in Salesforce: Orion AUM held
+            in Salesforce + eMoney net worth less planning accounts marked
+            managed_in_orion. Absent when Salesforce supplies none or it has no
+            source date - never zero.
+        totalAssets:
+          $ref: '#/components/schemas/Money'
+          description: financialPlanning.plan.total_assets. Absent when not supplied or undated.
+        totalLiabilities:
+          $ref: '#/components/schemas/Money'
+          description: |
+            financialPlanning.plan.total_liabilities. A real 0 is served as 0;
+            absent means not supplied or undated.
         netWorthYtdChange:
           $ref: '#/components/schemas/Money'
         netWorthYtdChangePct:
           type: number
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     AllocationSlice:
       type: object
       required: [code, label, marketValue, weightPct]
@@ -156,7 +409,7 @@ components:
           type: number
     PlanningAllocation:
       type: object
-      required: [scope, status, dataAsOf]
+      required: [scope, status, dataAsOf, sourceLabel]
       properties:
         scope:
           type: string
@@ -165,22 +418,26 @@ components:
           type: string
           enum: [ready, unavailable]
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
         slices:
           type: array
           items:
             $ref: '#/components/schemas/AllocationSlice'
     PlanProbability:
       type: object
+      required: [dataAsOf, sourceLabel]
       properties:
         planProbabilityPct:
           type: number
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     MonteCarlo:
       type: object
+      required: [dataAsOf, sourceLabel]
       properties:
         upsidePct:
           type: number
@@ -189,11 +446,12 @@ components:
         downsidePct:
           type: number
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     PlanningOverviewResponse:
       type: object
-      required: [dataAsOf]
+      required: [dataAsOf, sourceLabel]
       properties:
         netWorth:
           $ref: '#/components/schemas/NetWorth'
@@ -204,8 +462,9 @@ components:
         monteCarlo:
           $ref: '#/components/schemas/MonteCarlo'
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     ExpenseCategorySummary:
       type: object
       required: [categoryType, label, annualTotal]
@@ -241,31 +500,44 @@ components:
           enum: [monthly, annual, one_time]
     PlanningExpensesResponse:
       type: object
-      required: [dataAsOf]
+      required: [dataAsOf, sourceLabel]
       properties:
         mode:
           type: string
           enum: [simple, itemized]
         annualLivingExpense:
-          $ref: '#/components/schemas/Money'
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: |
+            This year's outflow: the active rows whose period covers `dataAsOf`.
+            A plan's later life phases are separate active rows and are not
+            counted here (PL-06).
         monthlyAverage:
           $ref: '#/components/schemas/Money'
         annualTotal:
           $ref: '#/components/schemas/Money'
         categories:
           type: array
+          description: |
+            Summaries of the named rows whose period covers `dataAsOf` - the rows
+            the header counts. Empty when no named row is current.
           items:
             $ref: '#/components/schemas/ExpenseCategorySummary'
         items:
           type: array
+          description: |
+            Every active named row, whatever its period, so later life phases are
+            listed. With more than one phase the items therefore sum to more than
+            `annualLivingExpense`; an item does not say which phase it belongs to.
           items:
             $ref: '#/components/schemas/ExpenseLineItem'
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     FinancialGoal:
       type: object
-      required: [id, name, probabilityPct, targetYear]
+      required: [id, name, probabilityPct, targetYear, dataAsOf, sourceLabel]
       properties:
         id:
           type: string
@@ -295,22 +567,24 @@ components:
             a client they are on track for retirement on the strength of a picklist
             nobody has mapped.
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     PlanningGoalsResponse:
       type: object
-      required: [goals, dataAsOf]
+      required: [goals, dataAsOf, sourceLabel]
       properties:
         goals:
           type: array
           items:
             $ref: '#/components/schemas/FinancialGoal'
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     LinkedAccount:
       type: object
-      required: [id, institutionName, accountType, connectionStatus, isManual]
+      required: [id, institutionName, accountType, connectionStatus, isManual, dataAsOf, sourceLabel]
       properties:
         id:
           type: string
@@ -333,27 +607,81 @@ components:
         relinkUrl:
           type: string
           format: uri
+          deprecated: true
+          description: |
+            Never populated (no Salesforce source). Under ADR-072 relink runs
+            in eMoney's Connection Management component via
+            POST /planning/link-session, so no per-row URL is needed.
         lastSyncAt:
           type: string
           format: date-time
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     LinkedAccountListResponse:
       type: object
-      required: [accounts, dataAsOf]
+      required: [accounts, dataAsOf, sourceLabel]
       properties:
         accounts:
           type: array
           items:
             $ref: '#/components/schemas/LinkedAccount'
         dataAsOf:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/DataAsOf'
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     WebViewHandoff:
       type: object
+      deprecated: true
       required: [url]
       properties:
         url:
           type: string
           format: uri
+    LinkSession:
+      type: object
+      description: |
+        What eMoney's UI Components need (ADR-072). The app opens pageUrl in
+        the WebView, waits for the page's ready message, and passes the rest
+        to it unchanged. Field names follow the components' own config.
+      required: [pageUrl, accessToken, expiresAt, userId, baseUrl, apiKey, redirectUri]
+      properties:
+        pageUrl:
+          type: string
+          format: uri
+          description: |
+            The HTTPS page that hosts the components. Configured; the same
+            for every client.
+        accessToken:
+          type: string
+          description: |
+            eMoney access token, scope AggApiUser, bound to userId. Short-lived.
+            A credential: never logged, never in a URL.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When accessToken stops working, from eMoney's expires_in.
+        userId:
+          type: string
+          format: uuid
+          description: |
+            The client's eMoney id, found by an exact email match in eMoney's
+            Planning API and stored by middleware (ADR-072).
+        baseUrl:
+          type: string
+          format: uri
+          description: eMoney's aggregation API, version path included (…/api/v1).
+        apiKey:
+          type: string
+          description: |
+            eMoney's Components API Gateway Key, which the components send as
+            the apikey header on every request. eMoney issues it for use on the
+            device; it is never the key middleware uses for its own eMoney calls
+            (ADR-072).
+        redirectUri:
+          type: string
+          format: uri
+          description: |
+            Where the bank sends the client after an OAuth login: an app deep
+            link, with oauthSessionId appended by eMoney. Configured.

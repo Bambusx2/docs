@@ -116,7 +116,7 @@ Living blockers: [status.md](/04-integrations/status/).
 |---|---|
 | Firm-mandatory list unpublished | Ship mechanism now; zero mandatory keys ([ADR-028](/01-constitution/constitution/#adr-028--firm-mandatory--toggle-policy)) |
 | Preview under-scheduled | Track as Neopix workstream ([ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface); [status.md](/04-integrations/status/)) |
-| Preview token too privileged | Household-scoped; no book elevation (NFR-04) |
+| Preview token too privileged | ~~Household-scoped; no book elevation (NFR-04)~~ *Proposed (ADR-070), on acceptance replaced by:* Household-scoped, read-only, short TTL (NFR-04). Who may preview is enforced in Salesforce ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed) |
 | Packs invent private flag keys | CFG-04 is sole catalog |
 | SF→MW sync lag | NFR-02 ≤ 5 minutes |
 | SF iframe CSP blocked | `frame-ancestors` for Salesforce domains |

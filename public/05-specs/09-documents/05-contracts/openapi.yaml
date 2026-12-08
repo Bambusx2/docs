@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: OnePoint Documents API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Household documents via Egnyte (middleware proxy).
     Feature flags from Salesforce.
+
+    1.2.0 (recorded 2026-12-04; built 2026-10-27 and 2026-10-28, ADR-065 as
+    amended): `POST /api/v1/documents/{documentId}/seen` and `Document.isNew`,
+    for the per-document `document_uploaded` alert (10-alerts AR-16). Additive.
 
     Vendor changed to Egnyte on 2026-09-08 by ADR-062, which supersedes the
     vendor clause of ADR-030. Nothing else in this document changed: no schema,
@@ -75,7 +79,12 @@ paths:
     post:
       tags: [Documents]
       summary: Upload document
-      description: DOC-06. 403 when documents_upload false.
+      description: |
+        DOC-06. 403 when documents_upload false.
+
+        The stored name is `fileName` when sent, taken exactly as sent; otherwise
+        the `file` part's file name, percent-decoded once. Either way it is reduced
+        to a single path segment before it reaches the vault.
       security:
         - bearerAuth: []
       requestBody:
@@ -89,6 +98,19 @@ paths:
                 file:
                   type: string
                   format: binary
+                  description: |
+                    The file. Its multipart file name is used only when `fileName`
+                    is absent, and is then percent-decoded once - the behaviour of
+                    app builds that predate `fileName`.
+                fileName:
+                  type: string
+                  description: |
+                    Optional. The name to store the document under, exactly as the
+                    client confirmed it. Send it as a plain text part: it is never
+                    decoded, so `literal%20name.pdf` is stored as written. It may
+                    rename the file but must keep the `file` part's extension
+                    (compared ignoring case), or the upload is
+                    `400 invalid_file_name`. Blank is treated as absent.
       responses:
         '201':
           description: Uploaded document metadata.
@@ -133,6 +155,45 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/VaultUnavailable'
+  /api/v1/documents/{documentId}/seen:
+    post:
+      tags: [Documents]
+      summary: Mark a document as seen
+      description: |
+        Added 2026-10-27 (ADR-065 as amended; 10-alerts AR-16). The app calls this
+        when the client opens a document. It resolves that document's
+        `document_uploaded` alert and turns its `isNew` to false, for this person
+        only; other members of the household keep their own. Dismissing the alert
+        writes the same record.
+
+        No body in, no body out: the effect shows on the next `GET /api/v1/alerts`
+        or `GET /api/v1/documents`. Idempotent — marking a document already seen
+        is `204` again. Archived documents and the client's own uploads may be
+        marked too; they never raise an alert either way.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Marked as seen, or already was.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: |
+            `feature_disabled` when documents_enabled is false, or
+            `document_seen_impersonated` for an impersonated session (AD-03) — an
+            advisor can open the client's document but not clear the client's
+            notice. Carries the standard `{ code, message }` error envelope.
+        '404':
+          description: |
+            `document_not_found` — no such document in this household. Another
+            household's document is answered the same way (NFR-04).
 components:
   securitySchemes:
     bearerAuth:
@@ -149,8 +210,12 @@ components:
     InvalidRequest:
       description: |
         `invalid_filter` / `invalid_sort` on the list, or `invalid_request` /
-        `file_too_large` on the upload. Carries the standard `{ code, message }`
-        error envelope.
+        `file_too_large` / `invalid_file_name` on the upload. Carries the standard
+        `{ code, message }` error envelope.
+
+        `invalid_file_name`: the `fileName` part changes the file's extension.
+        Nothing is stored; the app should let the user correct the name rather than
+        retry.
 
         Load-bearing rather than incidental on both paths. `filter` is required with
         no default, so a client that omits it and does not handle the 400 retries a
@@ -177,6 +242,7 @@ components:
         - uploadedBy
         - requiresSignature
         - isArchived
+        - isNew
       properties:
         id:
           type: string
@@ -196,6 +262,16 @@ components:
           type: boolean
         isArchived:
           type: boolean
+        isNew:
+          type: boolean
+          description: |
+            Added 2026-10-28. True when this person has not opened the document yet,
+            by the same rule as the `document_uploaded` alert (10-alerts
+            computation.md §2.2): not archived, not uploaded by the client, arrived
+            after the client's Documents mark (activation at the earliest), and not
+            marked seen. So a row marked new
+            and an open alert always agree. Always present; false on the archive
+            list, on the upload's own response and in an advisor preview.
         externalSignUrl:
           type: string
           format: uri

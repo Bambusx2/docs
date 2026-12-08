@@ -83,10 +83,14 @@ already holds from the record page:
 |---|---|---|
 | `sfPersonAccountId` | Person Account | the key the household is projected from when no client row exists. **Not** whose name is shown — a preview carries no person |
 | `sfHouseholdAccountId` | Orion child household | `configuration` — the feature flags |
-| `actorSfUserId` | — | book check and audit |
+| `actorSfUserId` | — | ~~book check and audit~~ *Proposed (ADR-070), on acceptance replaced by:* audit — who opened the preview. Required; authorises nothing (§4) |
 
-Middleware verifies the two are related and in the actor's book before issuing a session
+~~Middleware verifies the two are related and in the actor's book before issuing a session~~
+*Proposed (ADR-070), on acceptance replaced by:*
+Middleware verifies the two Account Ids are related to one another before issuing a session
 ([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)).
+It does **not** check the actor against the household's advisory team — Salesforce decides who may
+preview (§4, [ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed).
 
 **The parent Account Id is not asked for**, though the team is keyed on it. Middleware already reads
 the client graph, which carries the parent, so requesting it would be a field the contract asks for
@@ -114,14 +118,22 @@ Later calls refresh. The LWC should show progress rather than assume it is insta
 
 | Set | Who | Grants |
 |---|---|---|
-| `Mobile_Feature_Advisor` | Advisors | Edit `Mobile_Feature_Flags__c` for eligible households; open preview |
+| `Mobile_Feature_Advisor` | Advisors | Edit `Mobile_Feature_Flags__c` for eligible households; ~~open preview~~ *(removed on acceptance of ADR-070 — preview follows the "Invite Client to App" component, below)* |
 | `Mobile_Feature_Admin` | Firm admins | Firm policy, book defaults, bulk, reset-on-transfer |
 
-Eligibility for advisor edit/preview: the acting user is on the household's **resolved advisory team** — the owner of the family's Related Division, or an active direct member of the Public Group matching that Division's name. Callaway resolves it and `/mobile/v1/team` returns it; middleware runs no advisor query of its own ([E05 contract](/05-specs/05-my-team/05-contracts/salesforce/), [ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).
+~~Eligibility for advisor edit/preview: the acting user is on the household's **resolved advisory team** — the owner of the family's Related Division, or an active direct member of the Public Group matching that Division's name. Callaway resolves it and `/mobile/v1/team` returns it; middleware runs no advisor query of its own ([E05 contract](/05-specs/05-my-team/05-contracts/salesforce/), [ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).~~ *Proposed (ADR-070), on acceptance replaced by the two paragraphs below — preview and flag editing get separate rules.*
+
+**Eligibility to preview** ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed): any user with access to the **"Invite Client to App"** component may open the preview for that household, **whether or not they are on its advisory team**. Salesforce enforces it — by showing the preview action only to those users — and middleware does not re-check it. The component's API name and the permission behind it are `(TBD)`: presumed `Mobile_Invite_Client` ([02-users §1](/05-specs/02-users/05-contracts/salesforce/)), to be confirmed by Callaway. If the preview action sits outside that component, wherever it sits must apply the same rule.
+
+> **What this costs.** The service credential proves the org, not the user, so middleware can no longer stop a holder of the service key from previewing any household. The ceiling on *which users* can preview is this permission; middleware still bounds *what a session can see* (one household, read-only, short TTL) and refuses a request whose person and household are unrelated.
+
+> **Superseded for preview — 2026-10-21, pending ADR-070.** Until then, preview eligibility was: the acting user is on the household's **resolved advisory team**, checked by middleware against the team `/mobile/v1/team` returns ([ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid) clause 4). Callaway reported that a user who sets a team they are not part of on a household could then not preview it, while invites — which carry no such check in middleware — still let them invite the client. The rule stands until ADR-070 is Accepted.
+
+**Eligibility to edit household flags** is unchanged: the acting user is on the household's **resolved advisory team** — the owner of the family's Related Division, or an active direct member of the Public Group matching that Division's name. Callaway resolves it and enforces it in the LWC; middleware does not see flag edits being made ([E05 contract](/05-specs/05-my-team/05-contracts/salesforce/), [ADR-063](/01-constitution/constitution/#adr-063--the-person--household-link-is-primary_account__pc-not-parentid)).
 
 > **This replaces "Account Team / Owner".** That phrasing deferred to the invite rule in [02-users](/05-specs/02-users/05-contracts/salesforce/), which names `AccountTeamMember` and `Account.OwnerId` — neither of which any Callaway document, workshop note or message has ever mentioned, and the E05 pack records `AccountTeamMember` as superseded for this org. A preview gate judged on an unverified mechanism refuses advisors who are on the team and admits nobody who is not, which is the wrong failure in both directions.
 
-> **Open with Callaway:** `isPrimary` is marked optional on the team payload. Middleware reads it as absent-is-false, so a household whose payload omits it has no primary advisor and, under this rule, no one eligible to preview.
+> **Open with Callaway:** `isPrimary` is marked optional on the team payload. Middleware reads it as absent-is-false, so a household whose payload omits it has no primary advisor. Under the advisory-team rule that also left no one eligible to preview; under ADR-070 it affects only the team shown to the client.
 
 ---
 

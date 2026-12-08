@@ -41,7 +41,7 @@ E04 is the **composition layer**. It does not redefine how Team cards, Insights 
 | Shortcuts | Quick actions navigate only to **enabled** domains | §8 Path 2 · effective flags from E03 |
 | Planning-off | Net worth and planning allocation teasers **hidden** when `planning_enabled` is false; Orion portfolio teaser may remain | §8 Path 3 · [ADR-029](/01-constitution/constitution/#adr-029--home-without-emoney) |
 | Incremental wiring | As each domain pack demos, its Home section updates without redesigning the hub | §8 Path 4 · §7 table |
-| Action Required surface | Bell badge and Home Action Required list share the same open-item set | [E10](/05-specs/10-alerts/01-overview/) · AR-01, AR-02 |
+| Action Required surface | Bell badge and Home Action Required list share the same open-item set. *Amended 2026-10-30:* the badge counts every open alert; the Home list shows the action types only, not new articles or documents ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push), [AR-02](/05-specs/10-alerts/02-specify/#ar-02--see-action-required-on-home)) | [E10](/05-specs/10-alerts/01-overview/) · AR-01, AR-02 |
 | Tone | Neutral summary hub — not investments-first | [ADR-015](/01-constitution/constitution/#adr-015--home-as-neutral-summary-hub) |
 
 ---
@@ -141,7 +141,7 @@ Home **owns** the slot and navigation into the section. The linked specify **own
 | Your Team preview | [05-my-team/02-specify.md](/05-specs/05-my-team/02-specify/) | MT-02 | `team_enabled` |
 | ~~Schedule shortcut~~ | [05-my-team/02-specify.md](/05-specs/05-my-team/02-specify/) | ~~MT-03~~ | **V2** — calendar provider not finalised |
 | Latest Insights | [06-insights/02-specify.md](/05-specs/06-insights/02-specify/) | IC-02 | `insights_enabled` |
-| Portfolio allocation teaser | [07-portfolio/02-specify.md](/05-specs/07-portfolio/02-specify/) | P-07 | `portfolio_enabled` |
+| Portfolio allocation teaser *(amended 2026-11-09: + portfolio summary)* | [07-portfolio/02-specify.md](/05-specs/07-portfolio/02-specify/) | P-07 *(summary per **P-01**)* | `portfolio_enabled` |
 | Net worth + planning allocation | [08-planning/02-specify.md](/05-specs/08-planning/02-specify/) | **PL-02**, **PL-03**, **PL-11** | `planning_enabled` (+ sub-flags as specified) |
 | Documents shortcut | [09-documents/02-specify.md](/05-specs/09-documents/02-specify/) | DOC-01 | `documents_enabled` |
 

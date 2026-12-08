@@ -4,7 +4,7 @@ title: "E03 Configuration & App Shell — Specification"
 
 > Scope: Platform feature flags and Salesforce configurable options that gate tabs, More entries, and Home teasers; advisor/admin tooling in Salesforce (no separate admin SPA); domain option catalog (CFG-04).  
 > Source trail: Workshops 4, 3, 6 (external) · [data-model.md §2](/03-data/data-model/) · [ADR-005](/01-constitution/constitution/#adr-005--platform-feature-flags-vs-salesforce-configurable-options) · [ADR-006](/01-constitution/constitution/#adr-006--all-advisor-and-admin-configuration-in-salesforce) · [ADR-014](/01-constitution/constitution/#adr-014--feature-configuration-hierarchy) · [ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution) · [ADR-028](/01-constitution/constitution/#adr-028--firm-mandatory--toggle-policy)
-> Spec version: 1.0.3 · Last updated: August 27, 2026
+> Spec version: 1.0.3 · Last updated: August 27, 2026 · **Pending:** CFG-02 / NFR-04 preview eligibility, [ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce) (Proposed, 2026-10-21) — see [CHANGELOG](/05-specs/03-configuration/changelog/) Unreleased
 > Discovery package: [01-overview.md](/05-specs/03-configuration/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -19,7 +19,7 @@ Contracts: [OpenAPI](/05-specs/03-configuration/05-contracts/openapi/) · Salesf
 | NFR-01 | Effective flags on `GET /api/v1/me` (or dedicated config slice) are available within the same p95 budget as identity `/me` readiness once the household is ready. |
 | NFR-02 | Salesforce option changes are visible to the client on next app foreground refresh or re-login within **≤ 5 minutes** of successful SF→MW sync (no app-store release). |
 | NFR-03 | Mobile **never** re-implements firm/book/household merge logic — it consumes the middleware **effective** payload only ([ADR-018](/01-constitution/constitution/#adr-018--effective-feature-flag-resolution)). |
-| NFR-04 | Preview sessions use the same effective-flag computation as the real client for that household; preview credentials must not elevate beyond the acting advisor’s book. |
+| NFR-04 | ~~Preview sessions use the same effective-flag computation as the real client for that household; preview credentials must not elevate beyond the acting advisor’s book.~~ *Proposed (ADR-070), on acceptance replaced by:* Preview sessions use the same effective-flag computation as the real client for that household. A preview session is scoped to **one household**, read-only and short-lived, and must not reach any other household. **Who may open a preview is decided in Salesforce** — access to the "Invite Client to App" component — and is not re-checked by middleware against the household's advisory team ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed). |
 | NFR-05 | Advisor preview targets a web client surface (LWC iframe). The native store build alone does not satisfy CFG-02 ([ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface)). |
 
 ---
@@ -98,6 +98,7 @@ Expected behavior:
 - Advisor cannot enable a feature that is off at the platform layer.
 - Preview: LWC embeds a client-view iframe to the Neopix-hosted web client using the same APIs and effective flags (NFR-04, NFR-05, [ADR-047](/01-constitution/constitution/#adr-047--advisor-preview-requires-a-web-deliverable-client-surface)). Phased delivery (shell vs RN Web parity) is in ADR-047.
 - Preview auth: short-lived household-scoped token via [openapi.yaml](/05-specs/03-configuration/05-contracts/openapi/); prefer read-only AuthZ.
+- **Who may preview:** any Salesforce user with access to the "Invite Client to App" component, whether or not they are on the household's advisory team. Salesforce enforces it; middleware issues the session for the acting user Salesforce names and records that user on the session ([ADR-070](/01-constitution/constitution/#adr-070--preview-eligibility-is-decided-in-salesforce), Proposed — supersedes the advisory-team rule of ADR-063 clause 4).
 - **Preview works before the client is invited** ([ADR-058](/01-constitution/constitution/#adr-058--preview-projects-the-household-before-the-invite)). When no client row exists, `preview-session` creates the wrapper and projects the household from Salesforce, then issues the session. It creates **no Auth0 identity** and sends **no mail** — both belong to the invite.
 - **Every preview refreshes the household synchronously.** The advisor's loop is preview → fix in Salesforce → preview again, repeatedly; a preview serving the previous pass's data is wrong exactly when it matters. Do not defer to the scheduled worker.
 - **Preview never marks the client ready.** `last_synced_at` is stamped only by a post-invite projection, so an invited client still passes the **C-19** wait rather than inheriting preview's state.
@@ -105,7 +106,9 @@ Expected behavior:
 
 Error and edge cases:
 
-- Household outside advisor’s book — action unavailable.
+- ~~Household outside advisor’s book — action unavailable.~~ *(replaced on acceptance of ADR-070 — the next two cases)*
+- User without access to the "Invite Client to App" component — preview action not shown (Salesforce).
+- No acting user named, or the person and the household are not related to one another — middleware refuses the session (`403`).
 - Save conflict / sync failure — surface SF error; do not claim success until MW can read the new values on next sync.
 - Preview URL down — show retry; do not fall back to a different household’s flags.
 

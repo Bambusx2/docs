@@ -4,7 +4,7 @@ title: "E10 Action Required — Specification"
 
 > Scope: Bell badge and Home Action Required list for concrete client tasks; middleware-computed alerts with deep links into domain packs.  
 > Source trail: Workshop 3 · Requirements draft (external) · [data-model.md §8](/03-data/data-model/) · [ADR-016](/01-constitution/constitution/#adr-016--v1-action-required--concrete-items-only) · [ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope) · [ADR-036](/01-constitution/constitution/#adr-036--alert-persistence-model)
-> Spec version: 1.0.2 · Last updated: September 12, 2026  
+> Spec version: 1.0.2 · Last updated: September 12, 2026 (December 4, recorded: [ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push) arrival alerts **AR-15** / **AR-16** of September 15, per document October 27, Home action types October 30, unreleased — see [CHANGELOG](/05-specs/10-alerts/changelog/))  
 > Discovery package: [01-overview.md](/05-specs/10-alerts/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -19,10 +19,10 @@ Contracts: [OpenAPI](/05-specs/10-alerts/05-contracts/openapi/) is the machine-r
 | ID | Requirement |
 |:---|:---|
 | NFR-01 | Open alerts and badge count return within **1 second** p95 when middleware cache is warm. |
-| NFR-02 | Badge count equals the number of open alerts with `status = open` — same set as Home **Action Required**. |
+| NFR-02 | Badge count equals the number of open alerts with `status = open` — same set as Home **Action Required**. *Amended 2026-10-30 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* the badge equals the `GET /api/v1/alerts` list, arrivals included. Home **Action Required** is the action-type subset of that set (**AR-02**), so it can hold fewer rows than the badge counts. |
 | NFR-03 | Alerts are computed in middleware from synced upstream data — not fabricated on device. |
 | NFR-04 | Alert list and badge refresh after middleware sync, login, and Home pull-to-refresh without app reinstall. |
-| NFR-05 | Only concrete, actionable alert types from **Must** stories, plus **Should** types when those stories ship (**AR-06**, **AR-10**) — no placeholder or marketing tasks. |
+| NFR-05 | Only concrete, actionable alert types from **Must** stories, plus **Should** types when those stories ship (**AR-06**, **AR-10**) — no placeholder or marketing tasks. *Amended 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* plus the two **arrival** types (**AR-15**, **AR-16**). They report something real that arrived and are `info`; they are not tasks, and since 2026-10-30 they are not on Home. |
 
 ---
 
@@ -38,6 +38,8 @@ Contracts: [OpenAPI](/05-specs/10-alerts/05-contracts/openapi/) is the machine-r
 | [AR-07](#ar-07--see-my-profile-proposal-decision) | Client | See my profile proposal decision | Must | 1 |
 | [AR-08](#ar-08--see-alerts-clear-when-i-complete-them) | Client | See alerts clear when I complete them | Must | 4 |
 | [AR-09](#ar-09--see-new-alerts-after-data-sync) | Client | See new alerts after data sync | Must | 3 |
+| [AR-15](#ar-15--see-newly-published-insights) | Client | See newly published insights *(added 2026-09-15)* | Must | — |
+| [AR-16](#ar-16--see-a-new-document-in-my-vault) | Client | See a new document in my vault *(added 2026-09-15)* | Must | — |
 | [AR-06](#ar-06--complete-missing-profile-information) | Client | Complete missing profile information | Should | 2 |
 | [AR-10](#ar-10--see-a-planning-update-notice) | Client | See a planning update notice | Should | 2 |
 | [AR-11](#ar-11--use-goal-based-to-do-lists) | Client | Use goal-based to-do lists | Won't | 12 |
@@ -77,6 +79,11 @@ Integrations
 > [data-model.md §12.1](/03-data/data-model/); E02's own `MeResponse` schema does not list the
 > field, which is an amendment owed against that pack rather than a gap here.
 
+> **Note 2026-10-30.** `totalOpenCount` counts every open alert, the **AR-15** / **AR-16** arrivals
+> included, while Home's **Action Required** now carries only the action types (**AR-02**). Wherever the
+> bell leads, that screen has to show the full `GET /api/v1/alerts` list, or the badge counts rows the
+> client cannot find.
+
 ---
 
 ### AR-02 — See Action Required on Home
@@ -94,6 +101,7 @@ Expected behavior:
 - Sorted by severity descending, then `createdAt` descending.
 - Empty state when no open alerts: section shows **You're all caught up** — not an error.
 - Only alert types defined in **AR-05** and **AR-07** (and **AR-06** / **AR-10** when those stories ship) appear.
+- *Amended 2026-10-30 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* middleware enforces the line above. `actionRequired` on `GET /api/v1/home` is the **action-type slice** of the open alerts: `linked_account_broken`, `missing_required_field`, `profile_proposal_decided`, `planning_update` — every type that is not an arrival. `insight_published` (**AR-15**) and `document_uploaded` (**AR-16**) are served by `GET /api/v1/alerts` only and still count in `notificationSummary.totalOpenCount`. With no action-type alert open, `actionRequired` is omitted and the section shows the empty state.
 
 Error and edge cases:
 
@@ -293,6 +301,70 @@ Error and edge cases:
 
 Integrations
 - [computation.md](/05-specs/10-alerts/05-contracts/computation/) · daily sync ([data-model.md §10](/03-data/data-model/)).
+
+---
+
+### AR-15 — See newly published insights
+
+*Added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)); recorded 2026-12-04.*
+
+MoSCoW: Must  
+As a client  
+I want to see on the bell that my firm has published something new  
+So that I read it without checking Insights every day.
+
+Expected behavior:
+
+- One `insight_published` alert per client, never one per article, while at least one published article is newer than the client's Insights mark. The row names the count.
+- The mark is the newest article on the first page of **IC-01** the client opened — the article's publish time, not the clock. Before the client ever opens Insights, the mark is the client's activation, so a new client is not told about the back catalogue.
+- Row `actionLabel`: **Read**. Deep link: the Insights list (`onepoint://insights`). `severity` is `info`. `createdAt` is the publish time of the newest unseen article.
+- Resolves when the client opens the first page of **IC-01** or dismisses the row. Both move the same mark.
+- Emitted only when `insights_enabled` is true. Retired articles do not count.
+
+Error and edge cases:
+
+- Insights list empty, or opened on a later page only — the mark does not move.
+- The Home insights preview (**IC-02**) does not move the mark; nor does reading the alert list.
+- Impersonation — an advisor opening the client's Insights does not move the client's mark.
+- A dismissed row comes back, under the same `id`, when the firm publishes again.
+
+Integrations
+- [computation.md §2.2](/05-specs/10-alerts/05-contracts/computation/) · `ClientUser.insights_seen_at` ([data-model.md §1.2](/03-data/data-model/)).
+- OS push for new insights stays **IC-04**, Won't ([ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope)).
+
+---
+
+### AR-16 — See a new document in my vault
+
+*Added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)); recorded 2026-12-04.*
+
+MoSCoW: Must  
+As a client  
+I want to see on the bell that a document has been added to my vault  
+So that I do not miss statements and reports my advisory team shares.
+
+Expected behavior:
+
+- One `document_uploaded` alert per client while at least one document newer than the client's Documents mark is in the vault. The row names the count.
+- The mark moves when the client opens **DOC-02**. Before the first open, the mark is the client's activation.
+- Row `actionLabel`: **View**. Deep link: the Documents list. `severity` is `info`.
+- Resolves when the client opens **DOC-02** or dismisses the row.
+- Emitted only when `documents_enabled` is true.
+- *Amended 2026-10-27:* **one alert per document**, not one per client. Each row's `relatedEntityId` is the document id, its deep link `onepoint://documents/{id}`, its title **New document in your vault**, its message the document's name, and its `createdAt` the document's `uploadedAt`.
+- *Amended 2026-10-27:* each row resolves **per person and per document**: when the client opens that document (the app calls `POST /api/v1/documents/{id}/seen`, [09-documents](/05-specs/09-documents/05-contracts/openapi/)) or dismisses that row. Both write the same seen record. Opening **DOC-02** no longer resolves anything.
+- *Amended 2026-10-27:* the Documents mark is no longer moved. It stays as the floor: a document it already marks as seen is not announced again.
+- *Amended 2026-10-30:* not on Home **Action Required** (**AR-02**); on the bell and the full alert list only.
+
+Error and edge cases:
+
+- Not emitted for the client's own **DOC-06** uploads, archived documents (**DOC-04**), or documents whose uploader the vault did not report — those count as the client's own, the same default **DOC-02** applies.
+- The **DOC-04** archive list does not move the mark; nor does reading the alert list.
+- Impersonation — an advisor opening the client's documents does not resolve the client's alerts. *Amended 2026-10-27:* `seen` under impersonation answers `403`.
+- *Amended 2026-10-27:* a document removed from the vault drops its row; a dismiss that arrives after the removal answers `404`.
+
+Integrations
+- [computation.md §2.2](/05-specs/10-alerts/05-contracts/computation/) · `ClientUser.documents_seen_at` and, since 2026-10-27, `ClientDocumentSeen` ([data-model.md §1.2, §5.3](/03-data/data-model/)).
+- OS push for new documents stays **DOC-10**, Won't ([ADR-032](/01-constitution/constitution/#adr-032--push-notifications-scope)).
 
 ---
 

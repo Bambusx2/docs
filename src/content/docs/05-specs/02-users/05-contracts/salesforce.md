@@ -302,6 +302,10 @@ POST /services/apexrest/mobile/v1/send-reset
   "resetLink": "https://mobile.onepoint-domain.com/reset/9pQ2mXvR8nL4tWkJ7" }
 ```
 
+*Amended 2026-11-18:* `resetLink` now carries the token in the fragment,
+`https://mobile.onepoint-domain.com/reset/#9pQ2mXvR8nL4tWkJ7` ([ADR-052](/01-constitution/constitution/#adr-052--invitation-link-is-an-opaque-token-exchanged-at-click-time)).
+Salesforce merges it as given; nothing changes on its side.
+
 - **Callaway builds and secures this route**; the authentication scheme is theirs. Middleware holds the
   credential like any other outbound secret.
 - `personAccountId` comes from the middleware `ClientUser` row, held since the invitation created it — no
@@ -318,6 +322,65 @@ first: the same field is written by the **A-05** advisor path (§3.1), where the
 If a Flow fires on that write as well, an advisor-triggered reset mails the client twice. Either the Flow must
 be entered only from the C-04 write, or the A-05 action must stop sending and let the Flow do it. Which
 mechanism Callaway chooses is open; that this be resolved before either is built is not.
+
+### 5.2 Inbound — middleware sets the client's password
+
+The second half of C-01, C-04 and A-05.
+
+**At redemption, middleware first reads the username** that `setPassword` will update, with `lookupByUserId`
+(2026-11-13; replaced a SOQL read of `User`):
+
+```http
+POST /services/apexrest/mobile/v1/user
+{ "operation": "lookupByUserId", "userId": "005V9000001AbCdIAK" }
+```
+
+```json
+{ "userId": "005V9000001AbCdIAK", "username": "client@example.com", "isActive": true }
+```
+
+| Salesforce answers | Meaning | Middleware answers the app |
+|---|---|---|
+| `200`, `isActive: true` | Active External Identity user | the username, in `LinkRedeemResponse.identityUsername` |
+| `200`, `isActive: false` | User exists but is deactivated | `400 link_invalid` |
+| `404 NOT_FOUND` | `userId` is not an External Identity user | `400 link_invalid` |
+| anything else | | failure, as for any provider outage |
+
+- `userId` is the bare 18-character User id behind the client's stored identity subject, as for `setPassword`.
+- Same profile scope as `lookupByEmail`; inactive users are returned, not filtered.
+- The username is not logged: it is derived from the client's address and is identifying.
+
+Once the client has chosen a password in the app, middleware sets it on their External Identity user through
+Callaway's identity resource:
+
+```http
+POST /services/apexrest/mobile/v1/user
+{ "operation": "setPassword", "userId": "005V9000001AbCdIAK", "password": "…" }
+```
+
+| Salesforce answers | Meaning | Middleware answers the app |
+|---|---|---|
+| `204` | Set (Apex `System.setPassword`) | `204`; the token is spent |
+| `400 INVALID_PASSWORD`, message `UNKNOWN_EXCEPTION: invalid repeated password` | Refused as a password the user has used before | `400 password_reused`; the token stays live |
+| `400 INVALID_PASSWORD`, any other or no message | Refused by the org's password policy | `400 password_policy`; the token stays live |
+| `404 NOT_FOUND` | `userId` is not an active External Identity user | `400 link_invalid` |
+| anything else | | `503 unavailable` |
+
+Observed repeated-password body (2026-10-22, test sandbox):
+
+```json
+{ "error": { "message": "UNKNOWN_EXCEPTION: invalid repeated password", "invalidIds": [], "code": "INVALID_PASSWORD" } }
+```
+
+- `userId` is the bare 18-character User id behind the client's stored identity subject.
+- **The message is read for one purpose only**: to tell a repeated password from any other refusal, on this
+  call and only on a `400 INVALID_PASSWORD`. It is matched against the repeated-password reason and then
+  dropped. It is never logged, stored or passed to the app — middleware answers with its own code and text.
+- **Callaway, to confirm:** that `invalid repeated password` is the stable wording for this refusal (it is
+  the platform's `System.setPassword` reason, wrapped by the Apex as `UNKNOWN_EXCEPTION`), or give the refusal
+  its own `code` — for example `PASSWORD_REUSED` — which middleware would then prefer over the message. Until
+  then a reworded message degrades safely to `password_policy`, never to the wrong advice.
+- **Neither side logs the request body.** The password is written to no record, field, history or debug log.
 
 ---
 

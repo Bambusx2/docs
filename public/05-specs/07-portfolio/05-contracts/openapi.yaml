@@ -1,10 +1,25 @@
 openapi: 3.1.0
 info:
   title: OnePoint Portfolio API
-  version: 2.0.2
+  version: 2.1.0
   description: |
     Orion-managed AUM portfolio for the authenticated client household.
     UI layout is out of contract scope (Figma).
+
+    Version 2.1.0 (2026-11-09) is additive:
+      - every widget payload carries a required sourceLabel, the system the
+        figures came from (see the SourceLabel schema). FinancialAccountSummary
+        already had the field; it is now required and no longer fixed to Orion.
+      - dataAsOf is always present: when the source supplies no date, it is
+        the time the middleware last synced that data.
+      - the registration tier the middleware has served since 2026-09-28 is
+        declared: GET /portfolio/registrations/{registrationId}, level=
+        registration with registrationId on allocation and performance, and
+        registrationId on FinancialAccountSummary.
+      - GET /portfolio/value-history (the value chart) is declared.
+    The registration tier and value history are code-ahead-of-contract being
+    written down; their stories are owed in ../02-specify.md (see
+    ../CHANGELOG.md 1.2.0).
 
     Sources (ADR-064, 2026-08-25, supersedes ADR-003): balances, accounts and
     allocation are Salesforce Tier A; holdings and performance are pulled from
@@ -86,23 +101,16 @@ paths:
         Category is the only dimension. Asset Class Allocation was removed by
         the client on 2026-09-02 and byClass was deleted from the response at
         2.0.1.
+        Household level (amended 2026-12-08, OP-120): the sum of the slices of
+        the accounts the client sees, against the sum of their values; an Orion
+        account no visible account links to (such as a UMA's custodial account)
+        is in neither, and does not make the household unavailable.
       security:
         - bearerAuth: []
       parameters:
-        - name: level
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [household, account]
-            default: household
-        - name: accountId
-          in: query
-          required: false
-          description: Required when level=account.
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/Level'
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/RegistrationId'
       responses:
         '200':
           description: Allocation breakdowns (may be empty / unavailable).
@@ -111,7 +119,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/AllocationResponse'
         '400':
-          description: level=account without accountId.
+          description: |
+            Unrecognised level, level=account without accountId, or
+            level=registration without registrationId.
           content:
             application/json:
               schema:
@@ -183,23 +193,14 @@ paths:
         returnPct is the period return - the figure the P-11 bar chart plots.
         Status is ready or unavailable; nothing is fabricated.
         Mirrors GET /portfolio/allocation in shape.
+        At level=registration the figure is Orion's own registration
+        calculation or unavailable, never a blend of the accounts beneath it.
       security:
         - bearerAuth: []
       parameters:
-        - name: level
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [household, account]
-            default: household
-        - name: accountId
-          in: query
-          required: false
-          description: Required when level=account.
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/Level'
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/RegistrationId'
         - name: timeframe
           in: query
           required: false
@@ -215,7 +216,81 @@ paths:
               schema:
                 $ref: '#/components/schemas/PerformanceResponse'
         '400':
-          description: level=account without accountId, or unrecognised timeframe.
+          description: |
+            Unrecognised level, a level without its id, or unrecognised
+            timeframe.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/portfolio/registrations/{registrationId}:
+    get:
+      tags: [Portfolio]
+      summary: One registration (the tier between household and account)
+      description: |
+        Served since 2026-09-28; declared at 2.1.0. Orion-sourced.
+        marketValue is omitted, never zero, when Orion supplies no rollup for
+        the registration; it is not computed from the accounts beneath it.
+        An unknown id and another household's id are the same 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: registrationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Registration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/portfolio/value-history:
+    get:
+      tags: [Portfolio]
+      summary: Market value over time (value chart)
+      description: |
+        Served since 2026-10; declared at 2.1.0. Orion-sourced (scheduled pull,
+        never request-path). Its own resource rather than more timeframes on
+        /performance, which answers 400 for anything but YTD and LAST_YEAR.
+        Same levels as allocation and performance.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Level'
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/RegistrationId'
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MTD, QTD, 1M, 3M, 6M, YTD, 1Y, 3Y]
+      responses:
+        '200':
+          description: Value history payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValueHistoryResponse'
+        '400':
+          description: |
+            Unrecognised level, a level without its id, or unrecognised range.
           content:
             application/json:
               schema:
@@ -267,6 +342,31 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    Level:
+      name: level
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [household, registration, account]
+        default: household
+    AccountId:
+      name: accountId
+      in: query
+      required: false
+      description: Required when level=account; ignored at other levels.
+      schema:
+        type: string
+        format: uuid
+    RegistrationId:
+      name: registrationId
+      in: query
+      required: false
+      description: Required when level=registration; ignored at other levels.
+      schema:
+        type: string
+        format: uuid
   responses:
     Unauthorized:
       description: Missing or invalid token.
@@ -310,6 +410,20 @@ components:
         currency:
           type: string
           default: USD
+    SourceLabel:
+      type: string
+      description: |
+        The system the figures on this payload came from, shown as "Source"
+        under the widget. Not the custodian. Free text: displayed as given,
+        never switched on.
+          - Figures pulled from Orion by the scheduled sync (registrations,
+            accounts, holdings, allocation, performance, value history):
+            always "Orion".
+          - The household summary when Salesforce supplies it: Salesforce's
+            portfolio.dataSource as sent. When Salesforce sends none, the
+            configured default ("Orion" unless changed).
+        Always present.
+      example: Orion
     AllocationSlice:
       type: object
       required: [code, label, weightPct, marketValue]
@@ -326,7 +440,7 @@ components:
           $ref: '#/components/schemas/Money'
     AllocationDimension:
       type: object
-      required: [dimension, status, dataAsOf]
+      required: [dimension, status, dataAsOf, sourceLabel]
       properties:
         dimension:
           type: string
@@ -340,6 +454,8 @@ components:
         dataAsOf:
           type: string
           format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
         slices:
           type: array
           items:
@@ -347,37 +463,72 @@ components:
           description: Empty when status is not ready.
     AllocationResponse:
       type: object
-      required: [scope, level, dataAsOf, byCategory]
+      required: [scope, level, dataAsOf, sourceLabel, byCategory]
       properties:
         scope:
           type: string
           enum: [portfolio_orion]
         level:
           type: string
-          enum: [household, account]
+          enum: [household, registration, account]
         accountId:
           type: string
           format: uuid
           description: Present when level=account.
+        registrationId:
+          type: string
+          format: uuid
+          description: Present when level=registration.
         dataAsOf:
           type: string
           format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
         byCategory:
           $ref: '#/components/schemas/AllocationDimension'
     PortfolioSummary:
       type: object
-      required: [totalMarketValue, dataAsOf, empty]
+      required: [totalMarketValue, dataAsOf, sourceLabel, empty]
       properties:
         totalMarketValue:
           $ref: '#/components/schemas/Money'
         dataAsOf:
           type: string
           format: date-time
+          description: |
+            Salesforce's household performance.asOf when it sends one, even if
+            old. When it sends none, the time the middleware last synced the
+            household.
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
         empty:
           type: boolean
         ytdRealizedGainLoss:
           $ref: '#/components/schemas/Money'
           description: Present only when flag and data allow.
+    RegistrationSummary:
+      type: object
+      required: [id, name, dataAsOf, sourceLabel]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: |
+            The registration's type as Orion words it (e.g. Individual, IRA, Beneficiary IRA), never the
+            client's name (amended 2026-12-08, OP-120).
+        registrationType:
+          type: string
+          description: Absent when Orion supplies none.
+        marketValue:
+          $ref: '#/components/schemas/Money'
+          description: Orion's rollup. Absent, never zero, when Orion supplies none.
+        dataAsOf:
+          type: string
+          format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     FinancialAccountSummary:
       type: object
       required:
@@ -386,12 +537,22 @@ components:
         - marketValue
         - isManaged
         - dataAsOf
+        - sourceLabel
       properties:
         id:
           type: string
           format: uuid
+        registrationId:
+          type: string
+          format: uuid
+          description: |
+            The registration the account belongs to; absent when none. The sleeves of a UMA share their
+            registration's id; a UMA's custodial account is never listed (amended 2026-12-08, OP-120).
         displayName:
           type: string
+          description: |
+            Orion's model name for an account Orion manages under a model (a UMA sleeve), otherwise the
+            Salesforce name (amended 2026-12-08, OP-120).
         accountNumberMasked:
           type: string
           example: '***821'
@@ -414,11 +575,10 @@ components:
           type: string
           format: date-time
         sourceLabel:
-          type: string
-          example: Orion
+          $ref: '#/components/schemas/SourceLabel'
     AccountListResponse:
       type: object
-      required: [accounts, dataAsOf]
+      required: [accounts, dataAsOf, sourceLabel]
       properties:
         accounts:
           type: array
@@ -427,9 +587,11 @@ components:
         dataAsOf:
           type: string
           format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     AccountSummary:
       type: object
-      required: [account, dataAsOf]
+      required: [account, dataAsOf, sourceLabel]
       properties:
         account:
           $ref: '#/components/schemas/FinancialAccountSummary'
@@ -438,6 +600,8 @@ components:
         dataAsOf:
           type: string
           format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     Holding:
       type: object
       required: [id, name, marketValue]
@@ -484,15 +648,19 @@ components:
       description: |
         P-05 payload. Renamed from AccountPerformanceResponse at 2.0.0, when
         performance gained a household level.
-      required: [level, status, timeframe, dataAsOf]
+      required: [level, status, timeframe, dataAsOf, sourceLabel]
       properties:
         level:
           type: string
-          enum: [household, account]
+          enum: [household, registration, account]
         accountId:
           type: string
           format: uuid
           description: Present when level=account.
+        registrationId:
+          type: string
+          format: uuid
+          description: Present when level=registration.
         status:
           type: string
           enum: [ready, unavailable]
@@ -515,9 +683,57 @@ components:
         dataAsOf:
           type: string
           format: date-time
+          description: |
+            The date Orion gives the figures. When Orion dates nothing, the
+            time the middleware last synced them.
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
+    ValuePoint:
+      type: object
+      required: [date, marketValue]
+      properties:
+        date:
+          type: string
+          format: date
+        marketValue:
+          $ref: '#/components/schemas/Money'
+        netInvested:
+          $ref: '#/components/schemas/Money'
+          description: Absent, never zero, when not known.
+    ValueHistoryResponse:
+      type: object
+      required: [level, range, status, points, dataAsOf, sourceLabel]
+      properties:
+        level:
+          type: string
+          enum: [household, registration, account]
+        accountId:
+          type: string
+          format: uuid
+          description: Present when level=account.
+        registrationId:
+          type: string
+          format: uuid
+          description: Present when level=registration.
+        range:
+          type: string
+          enum: [MTD, QTD, 1M, 3M, 6M, YTD, 1Y, 3Y]
+        status:
+          type: string
+          enum: [ready, unavailable]
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValuePoint'
+          description: Empty when status is not ready.
+        dataAsOf:
+          type: string
+          format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'
     AccountHoldingsResponse:
       type: object
-      required: [accountId, status, dataAsOf]
+      required: [accountId, status, dataAsOf, sourceLabel]
       properties:
         accountId:
           type: string
@@ -532,3 +748,5 @@ components:
         dataAsOf:
           type: string
           format: date-time
+        sourceLabel:
+          $ref: '#/components/schemas/SourceLabel'

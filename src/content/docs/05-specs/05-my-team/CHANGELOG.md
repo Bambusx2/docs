@@ -2,9 +2,65 @@
 title: "E05 Your Team — Package Changelog"
 ---
 
+## Unreleased — the order of members without `sortOrder`, 2026-12-07
+
+**Spec catches up with middleware; no behaviour or contract change.** The Callaway resource now sends
+`sortOrder` on each member of `advisors` (`Sort_Order__c`), and middleware already stores and orders by
+it. The fallback for a member without one was still described as *primary-first then name*, but
+middleware has used the member's position in the resource's response since 2026-10-19 (middleware
+`fe9b885`): the resource
+orders its own list, and it no longer sends `isPrimary`, so the old rule would have overridden
+Salesforce's order with first names A–Z.
+
+- [02-specify.md](/05-specs/05-my-team/02-specify/) "Required for ordered UX" and [salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)
+  §2.1 (the `Sort_Order__c` row and its footnote): `sortOrder` from the resource; without it, the position
+  in the response counted from 0, not re-sorted. Stated: such a member sorts ahead of members ranked
+  10, 20, 30 while the field is rolled out.
+- [01-overview.md](/05-specs/05-my-team/01-overview/): the Ordering row and the delayed-fields risk row, the same.
+- Ordering itself is unchanged: `sort_order` ascending, ties `is_primary` first, then `display_name` A–Z.
+  OpenAPI unchanged.
+
+## Unreleased — replaced photo text restored, 2026-12-04
+
+**Editorial; no behaviour or contract change.** The advisor-photos change rewrote two baseline lines
+in place. They are back, ahead of the text that amends them: the "Photo URLs" risk row in
+[salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/) (struck, *Measured 2026-11-18*), and "Else initials
+avatar" on `photo_url` in [data-model.md §7](/03-data/data-model/) (*Amended 2026-11-18*).
+
 ## Unreleased
 
 No version number and no date: the root bundle has not been re-released.
+
+**2026-11-30 — advisor photos are served by middleware (OpenAPI 1.1.0).**
+
+Since 2026-11-18 the Callaway resource sends `photoUrl` per member. It is a
+`…file.force.com/profilephoto/…` URL that opens only with a Salesforce session, and without one it
+redirects to the Salesforce login page. Middleware passed it through unchanged, so the app could never
+load a photo and always showed initials. Nothing broke, because NFR-03 covers it, but no photo was ever
+shown.
+
+- `02-specify.md` **MT-01**: the team pass downloads each photo with the integration credential and
+  stores one copy per advisor. Only `200` with `image/jpeg|png|gif` up to 1 MB counts, and redirects are
+  not followed. A failed download keeps the previous copy and never fails the pass. A failed URL is
+  retried after one hour, not on every pass: the team pass reaches a household about every two
+  minutes, which would mean about 30 tries an hour. A new URL is tried at once. Each advisor is
+  downloaded at most once per pass. Edge cases for a
+  refused photo request and for advisors without a photo of their own. **MT-02**: the Home preview uses
+  the same `photoUrl`.
+- `openapi.yaml` 1.1.0:
+  - `TeamMember.photoUrl` is now a path on this API, `/api/v1/team/photos/{sfUserId}?v=…`
+    (`uri-reference`), omitted when no photo is stored;
+  - new `GET /api/v1/team/photos/{sfUserId}`: `200` image with `ETag` and `Cache-Control`, `304`, `401`,
+    `403 feature_disabled`, and `404 not_found` for a user not on the household team or with no photo.
+    There is no `503`, because the path reads the stored copy.
+- `salesforce.md` §4.1: the 2026-11-18 download test, why `fullEmailPhotoUrl` is never used, and one
+  question for Callaway: how a User with no photo of their own is recognised.
+- `data-model.md` §7.1 `photo_url` is the Salesforce URL and is never served; new §7.3 `AdvisorPhoto`,
+  with `failed_url` / `failed_at` for the one-hour retry delay.
+
+Storage is middleware's database, not Azure Blob. About 10 MB for a few hundred advisors does not
+justify a new Azure resource, and the photos are a Tier A cache under ADR-002 like the rest of the team.
+No new ADR: ADR-001 already says the app reaches Salesforce only through middleware.
 
 **2026-09-11 — `dataAsOf` is nullable, which is what middleware has always served.**
 

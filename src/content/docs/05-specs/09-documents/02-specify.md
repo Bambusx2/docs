@@ -4,7 +4,7 @@ title: "E09 Documents — Specification"
 
 > Scope: List, search, sort, filter, upload, and download household documents via Egnyte (middleware VaultProvider). Signing removed from V1 (**DOC-03**, **DOC-07**).  
 > Source trail: Requirements draft · Workshop 3 (external) · [data-model.md §5](/03-data/data-model/) · [ADR-002](/01-constitution/constitution/#adr-002--salesforce-tier-a-default-source) · [ADR-030](/01-constitution/constitution/#adr-030--document-vault-api-path)
-> Spec version: 1.0.0 · Last updated: July 17, 2026  
+> Spec version: 1.0.0 · Last updated: December 4, 2026 (recorded: `isNew` and `POST …/seen` of October 27–28, unreleased); December 1, 2026 (DOC-06 upload notification and its cooldown after a timeout, unreleased; October 21, DOC-06 `fileName`, unreleased — see [CHANGELOG](/05-specs/09-documents/changelog/))  
 > Discovery package: [01-overview.md](/05-specs/09-documents/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -87,6 +87,8 @@ Expected behavior:
 - The client can **search by document name**. Match is case-insensitive and on `name` only — not on type, uploader, or content.
 - Search and sort compose: searching narrows the list, the chosen sort order still applies.
 - Empty list when the household has no non-archived documents; empty result when a search matches nothing (distinct empty-state copy from "no documents at all").
+- *Added 2026-10-28:* each row also carries `isNew` — true when this person has not opened the document yet, by the same rule as the `document_uploaded` alert ([AR-16](/05-specs/10-alerts/02-specify/#ar-16--see-a-new-document-in-my-vault)). The app shows it as a **New** label on the row.
+- *Note 2026-10-27:* opening this list does not mark anything as seen. From 2026-09-15 to 2026-10-27 it cleared the `document_uploaded` alert ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)); now each document is marked when it is opened (**DOC-05**).
 
 Error and edge cases:
 
@@ -137,12 +139,14 @@ Expected behavior:
 - For document `{id}` in the household, returns a short-lived **download URL** and **expiresAt**.
 - Binary is served from the vault via the signed URL — not from middleware storage.
 - Client is authorized for the document’s household.
+- *Added 2026-10-27:* when the client opens a document, the app calls `POST /api/v1/documents/{id}/seen`. That marks the document seen for this person: its `isNew` turns false and its `document_uploaded` alert resolves ([AR-16](/05-specs/10-alerts/02-specify/#ar-16--see-a-new-document-in-my-vault)). Answers `204`, also when it was already seen.
 
 Error and edge cases:
 
 - Unknown id — 404.
 - Expired URL — client requests a fresh download URL.
 - Vault unavailable — retryable error.
+- *Added 2026-10-27:* `seen` for an unknown id, or another household's document — `404`. Under impersonation — `403`; the advisor can open the document, but the client's notice stays.
 
 Integrations
 - Egnyte shared link ([vault.md](/05-specs/09-documents/05-contracts/vault/)).
@@ -162,18 +166,72 @@ Expected behavior:
 - Accepts file upload; stores binary in Egnyte; returns new document metadata matching **DOC-02** row fields.
 - New document appears in **DOC-02** after sync.
 - Upload unavailable when `documents_upload` is false.
+- **The document is stored and listed under the name the client confirmed.** The app sends it as the
+  optional text field `fileName`, and middleware uses it exactly as sent — never decoded, so a file
+  really called `literal%20name.pdf` keeps that name. The client may rename the file but not change
+  its extension. The name is reduced to a single path segment before it reaches the vault, as every
+  upload name already is.
+- Without `fileName`, the name is the file part's own, percent-decoded once — the behaviour of app
+  builds that predate the field, kept until none is supported.
+- **The advisory team is told a document arrived.** Once the vault has accepted the file, middleware
+  asks Salesforce to email the household's Client Team (`account-actions` `uploadNotification`,
+  [salesforce.md](/05-specs/09-documents/05-contracts/salesforce/)). Salesforce chooses the recipients: active members of
+  the household's Client Team who have opted in to document upload emails. The email names the
+  household and links to its Salesforce record; it does not carry the document or its name.
+- One upload is one request to Salesforce. Uploading a file under a name the household already holds
+  (a new version in the vault) is an upload like any other and is notified the same way.
+- The notification does not change the upload's answer. The client sees the same `201` and the same
+  document whether or not the email went out; nothing about the notification reaches the app.
 
 Error and edge cases:
 
 - `documents_upload` false — upload returns 403.
 - Vault reject or timeout — retryable error; partial upload is not committed.
+- `fileName` with a different extension from the file's (compared ignoring case, including adding or
+  removing one) — `400 invalid_file_name`; nothing is stored. Middleware never substitutes a name the
+  client did not choose.
+- `fileName` blank — treated as absent.
+- A file part name that really contains `%20` and is sent without `fileName` is stored decoded. Only
+  `fileName` can carry such a name; this is why the field exists.
+- Upload refused for any reason above (`403`, `400`, unknown folder, vault reject or timeout) — no
+  notification; nothing arrived.
+- Upload during admin impersonation (**AD-03**) — the file is stored, no notification. AD-03 allows
+  no Salesforce write while impersonating, and the team would be told the client sent something the
+  client did not send.
+- Household with no Client Team, or no opted-in active member — Salesforce sends nothing and still
+  answers success (`emailsSent` 0). Middleware logs a Warning so support can see the household is not
+  set up; the upload is unaffected.
+- Household with no Salesforce id — no request; Warning logged; the upload is unaffected.
+- Salesforce refuses or does not answer (`500 EMAIL_FAILED`, `400`, timeout) — the upload still
+  succeeds; middleware logs an Error with Salesforce's error code. **Not retried:** the request
+  carries no idempotency key, so a retry after a timeout can email the team twice. A lost
+  notification is the accepted cost.
+- Several uploads in a row — by default one email per upload to every recipient. A cooldown per
+  household is a setting, **off by default**: when set, an upload within that many minutes of the
+  household's last notification is stored and answered as usual, and no notification is sent
+  (Information log). The value waits on Callaway
+  ([salesforce.md §3](/05-specs/09-documents/05-contracts/salesforce/#3-open-with-callaway)).
+  - A notification Salesforce **refused** (it answered with an error: `500 EMAIL_FAILED`, `400`,
+    `403`) does not start the cooldown, so the next upload notifies. Nothing was sent: Salesforce
+    answers an error only when its transaction failed, and an email from a failed transaction is
+    not sent.
+  - A notification Salesforce **did not answer** (timeout, dropped connection, middleware's own
+    deadline) **does** start the cooldown. The email may have gone out, and releasing the cooldown
+    would let the next upload email the team a second time. If it did not go out, the household
+    goes one cooldown without an email, the same accepted cost as a lost notification.
+  - A notification middleware **never sent**, because it could not sign in to Salesforce (the
+    token call failed, timed out or was refused), does not start the cooldown: nothing reached
+    Salesforce, so the next upload notifies.
 
 Integrations
 - Egnyte upload API ([vault.md](/05-specs/09-documents/05-contracts/vault/)).
+- Salesforce `account-actions` `uploadNotification` ([salesforce.md](/05-specs/09-documents/05-contracts/salesforce/)).
 
 Salesforce:
 
 - `Mobile_Feature_Flags__c.Documents_Upload__c`.
+- `Account.Client_Team__c` (household), `Client_Team_Member__c.Document_Upload_Emails__c` — read by
+  Salesforce, not by middleware, to choose the recipients.
 
 ---
 
@@ -198,3 +256,5 @@ MoSCoW: Won't
 ### DOC-10 — Receive document push notifications
 
 MoSCoW: Won't
+
+*Note 2026-09-15:* a new document reaches the client as an in-app bell row instead, **AR-16** ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)). This story stays Won't: there is no OS push.

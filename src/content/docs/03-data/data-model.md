@@ -7,7 +7,7 @@ title: "OnePoint Mobile App — Data Model"
 > Architecture: Tier A = Salesforce REST sync → local cache → mobile API. **Holdings and account performance arrive on a scheduled Orion API pull** ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data)) into the same `Holding` / `PerformanceDataPoint` rows ([ADR-037](/01-constitution/constitution/#adr-037--holdings-storage-schema)) — the schema does not change, only the writer. Tier B (direct eMoney) stays out of Neopix V1 SOW ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). NW formula: ADR-038. Dual allocation taxonomies: ADR-010.  
 > See also: [architecture.md](/02-architecture/architecture/), [constitution.md](/01-constitution/constitution/), [integrations/](/04-integrations/readme/).
 
-Last updated: August 21, 2026 (ADR-052 / ADR-053 / ADR-054 — `client_links` added; §1.3 invite path split from the projection)
+Last updated: December 2, 2026 (§4.2 `emoney_goal_external_id` widened to 255); August 21, 2026 (ADR-052 / ADR-053 / ADR-054 — `client_links` added; §1.3 invite path split from the projection)
 
 ---
 
@@ -193,6 +193,8 @@ CRM **parent** Account — client wrapper in Salesforce. **Person Accounts** rea
 | `relationship_start_date` | date |  | `Account.FinServ__RelationshipStartDate__c` | FSC Account field `FinServ__RelationshipStartDate__c` — date client started with the firm |
 | `timezone` | string(64) | Yes | `Account.TimeZone__c` | Callaway custom field on Account (not standard SF or FSC); IANA timezone for display |
 | `data_as_of` | datetime |  | Middleware (computed) | Latest snapshot timestamp across synced children |
+| `orion_household_ids` | string(18)[] |  | `person-details.orionHouseholdIds` | The household's Orion households — OnePoint's **client entities**, usually one to three, sometimes a dozen. Each is the **bare** Orion household id (e.g. `10824`, not `Household-1165-10824`), the key the scheduled Orion pull ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data)) asks Orion about. Empty = no Orion household; the Salesforce portfolio half still runs. Digits only, ≤ 18 — any other element is dropped and logged, the rest kept, and the household is marked as having one (`orion_household_ids_incomplete`, below); a repeated id counts once. **Not unique across households:** an id two `ClientAccount`s carry is withheld from both and logged, because projecting it would show one family another's money. Replaced whole on every identity sync in which Salesforce sends it: an explicit `null` or `[]` empties it. Only a list says anything: `[]` is "no Orion household", which is what Salesforce sends for one (sandbox, 2026-12-03). When `person-details` does not carry the field at all, carries `null` (what Apex writes for a property nobody set), or carries something else that is not a list, the stored list is **kept** and the gap logged — a field Salesforce has not deployed yet must not unlink every household; if it still sends the single `orionHouseholdId` instead, that id becomes the list (blank or null there meaning none, as it always did). Stored as a list on the household row: a PostgreSQL `text[]` column with a GIN index, so the shared-id check is one indexed overlap query (`&&`). **PostgreSQL only** — MySQL and SQL Server have no array type; on either, this becomes a child table (household, id) with an index on the id. Replaces `orion_household_id` (one id, 2026-10-27 to 2026-12-02); that column stays, unread, for one release so a revision still running the old code keeps working while the new one deploys, and is dropped in the next |
+| `orion_household_ids_incomplete` | boolean | Yes | Middleware (identity sync) | True when the last `person-details.orionHouseholdIds` carried an element that is not a bare Orion id and was dropped. Some of the household's money is then behind an id that cannot be asked about, so its Orion return and value chart are `unavailable` ([E07 Several Orion households](/05-specs/07-portfolio/02-specify/#several-orion-households-client-entities)). Rewritten on every identity sync |
 | `created_at` | datetime | Yes | `Account.CreatedDate` |  |
 | `updated_at` | datetime | Yes | `Account.LastModifiedDate` |  |
 
@@ -249,6 +251,9 @@ Financial Services Cloud (managed package): Contact-level FinServ fields are rea
 | `status` | enum |  | `IdP User.status` \| `SF Account.Mobile_Status__c` | `not_invited`, `invited`, `active`, `disabled`, `removed`; null when not authenticated |
 | `last_synced_at` | datetime |  | Middleware | Stamped **only when a CRM projection completes** — never at invite time ([ADR-054](/01-constitution/constitution/#adr-054--the-identity-graph-is-projected-after-the-invite)). Null from invitation until the first S-01 pass finishes. **C-19** readiness is derived from it, so a timestamp that is *set* rather than *earned* reports a client ready with no household and an empty account name — the empty Home C-19 exists to prevent. S-01 claims rows oldest-first with nulls first, which puts a just-invited client at the head of the queue |
 | `last_login_at` | datetime |  | Middleware | Updated on each successful interactive login |
+| `emoney_client_id` | uuid |  | eMoney Planning API, client search by `email` | **Proposed ([ADR-072](/01-constitution/constitution/#adr-072--emoney-linking-runs-in-emoneys-ui-components)).** The client's eMoney id, which the linking token is bound to. Set on the first `link-session` that finds **exactly one** non-deleted eMoney client with this exact email (case-insensitive), and only **after that client is enrolled in OnePoint's aggregation application**, so a stored id always means an enrolled user. Null when none has been found, and never guessed among several. Cleared when `email` changes, so the next `link-session` searches again. When eMoney refuses a token for it, one search decides: a different id replaces it, none or several clears it, and the same id is kept with `emoney_link_refused_at` set. Not returned by any client API except inside `LinkSession.userId` |
+| `emoney_client_id_resolved_at` | datetime |  | Middleware | When `emoney_client_id` was found. For support only |
+| `emoney_link_refused_at` | datetime |  | Middleware | **Proposed ([ADR-072](/01-constitution/constitution/#adr-072--emoney-linking-runs-in-emoneys-ui-components), amended 2026-11-24).** When eMoney last refused a token for `emoney_client_id` and a fresh search found the same id. For 15 minutes after it, `link-session` answers 403 `link_unavailable` without calling eMoney. Null otherwise. Cleared by an issued token, by a different id being stored, and when `email` changes. Also tells support why a client cannot link |
 | `sf_last_login_at` | datetime |  | `Account.Last_Mobile_Login__c` | **Write-back** to Person Account for advisor visibility ([A-08](/05-specs/02-users/02-specify/)) |
 | `mfa_enrolled` | boolean |  | `IdP User.mfaEnrolled` | Read-only from IdP; MFA not enforced this delivery ([ADR-046](/01-constitution/constitution/#adr-046--mfa-off-for-this-delivery-client-mobile)) |
 | `biometric_enabled` | boolean |  | Mobile (device keychain) | Device-local preference |
@@ -267,6 +272,8 @@ Financial Services Cloud (managed package): Contact-level FinServ fields are rea
 | `profile_updated_at` | datetime |  | `Account.LastModifiedDate` | Last Person Account profile change |
 | `created_at` | datetime | Yes | `Account.CreatedDate` |  |
 | `updated_at` | datetime | Yes | `Account.LastModifiedDate` |  |
+| `insights_seen_at` | datetime |  | Middleware | *Added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)).* The client's Insights mark: the newest article they have seen. Threshold and dismiss state of `insight_published` ([computation.md §2.2](/05-specs/10-alerts/05-contracts/computation/)). Null = never looked; the threshold is then `activated_at` |
+| `documents_seen_at` | datetime |  | Middleware | *Added 2026-09-15.* The same for `document_uploaded`. *Since 2026-10-27* no longer written; kept as the floor under §5.3 |
 
 Ingest filter: `Account.IsPersonAccount = true` AND `Account.Primary_Account__pc = :parentAccountId`.
 
@@ -322,6 +329,8 @@ These were steps 1–5 of the invite call. They fill the household nobody looks 
 | 6 | — | Resolve the active household and stamp `ClientUser.last_synced_at` |
 
 A pass is queued immediately after the invite response; the scheduled worker (every five minutes, oldest-synced first, nulls first) remains the safety net rather than the primary mechanism. Re-sync also on schedule (`SFSyncBatch`) and on login refresh.
+
+The household's domain data follows that first projection rather than waiting for its own schedule ([C-19](/05-specs/02-users/02-specify/#c-19--wait-while-account-provisioning-completes)). When a projection first gives the `ClientAccount` a Salesforce account or an Orion household, and again on the client's first sign-in (**C-01**), the household is marked **due** for its portfolio, planning and team pulls. The mark lives on `ClientAccount` — one mark for the household, covering portfolio, planning and team, with the reason (`invite` or `first-sign-in`) and when it was asked for — so it survives a restart and a due household is claimed once across instances; the claim clears it. A failed pull is not retried by this path; the scheduled pass covers it. Due households are claimed within about a minute, earliest first; the scheduled passes (15 minutes on deployed hosts) remain the safety net.
 
 Stated rather than hidden: while a client waits for the projection, Salesforce shows `accepted` / `active`, so an advisor cannot see that it is outstanding. Failures surface to support through the **SP-01** sync-job record. Advisor-side visibility would be a second write-back field and a separate decision.
 
@@ -514,9 +523,12 @@ Child Salesforce `Account` — one row per Orion Household synced via OASP Data 
 | `performance_5yr` | decimal(8,4) |  | `Account.OASP_FSC__Performance_5YR__c` | Observed Callaway; Percent(5,2) in SF |
 | `performance_10yr` | decimal(8,4) |  | `Account.OASP_FSC__Performance_10YR__c` | Observed Callaway; Percent(5,2) in SF |
 | `statement_delivery` | string(32) |  | `Account.OASP_FSC__Statement_Delivery__c` | OASP bi-directional CRM field; not mobile |
-| `data_as_of` | datetime |  | Middleware (computed) | `performance_as_of` \| `SFSyncBatch.completed_at` — display fallback |
+| `data_as_of` | datetime |  | Middleware (computed) | `performance_as_of` \| `SFSyncBatch.completed_at` — display fallback. A household with no `performance_as_of` is served dated by its sync time, not skipped ([E07 Source and As of](/05-specs/07-portfolio/02-specify/#source-and-as-of)) |
+| `data_source` | string(64) |  | `portfolio.dataSource` | The household summary's `sourceLabel`, stored **as Salesforce sent it**, null when absent or blank. The configured default (`Orion`) is applied when serving, never stored. A summary written by the Orion sync alone stores `Orion` |
 | `created_at` | datetime | Yes | `Account.CreatedDate` |  |
 | `updated_at` | datetime | Yes | `Account.LastModifiedDate` |  |
+
+**The Orion pull is not keyed here.** The Orion household ids the pull uses live on `ClientAccount.orion_household_ids` (§1.1), read from `person-details.orionHouseholdIds` — which spares middleware resolving each Client Entity's `Household-{firmId}-{householdId}` through Orion. One `ClientAccount` maps to **one or more** Orion households for the pull; each Client Entity is one of them.
 
 Ingest filter: `Account.IsPersonAccount = false` AND `Account.ParentId = :parentAccountId` AND record type **Client Entity** AND `OASP_FSC__Category__c` = `Household` (observed Callaway). Confirm `ParentId` vs flat household model with Callaway.
 
@@ -553,11 +565,11 @@ Single managed investment account (brokerage, IRA, trust account, etc.). Sourced
 | `household_id` | uuid | FK | `FinServ__FinancialAccount__c.FinServ__Household__c` \| `FinServ__FinancialAccount__c.Household_Organization__c (TBD)` → `Household.sf_account_id` | Confirm which lookup is populated for Client Entity households |
 | `sf_financial_account_id` | string(18) | UK | `FinServ__FinancialAccount__c.Id` | SF record Id |
 | `orion_account_external_id` | string(64) | UK | `FinServ__FinancialAccount__c.FinServ__SourceSystemId__c` | External ID |
-| `display_name` | string(255) | Yes | `FinServ__FinancialAccount__c.Name` | Client-facing label |
+| `display_name` | string(255) | Yes | `FinServ__FinancialAccount__c.Name` | Client-facing label. *Amended 2026-12-08 (E07 OP-120):* shown as Orion's `modelName` when the linked Orion account has one (a UMA sleeve), otherwise this field |
 | `account_number_masked` | string(32) |  | `FinServ__FinancialAccount__c.FinServ__FinancialAccountNumber__c` (masked) | **Three digits** — `***821` ([ADR-059](/01-constitution/constitution/#adr-059--account-numbers-are-masked-to-three-digits)). Middleware truncates whatever the source sends and never widens a mask it receives |
 | `custodian_id` | uuid | FK | `FinServ__FinancialAccount__c.OASP_FSC__Custodian__c` → `Custodian.sf_custodian_id` | Lookup to §3.2 |
 | `account_type` | enum | Yes | `FinServ__FinancialAccount__c.FinServ__FinancialAccountType__c` → §9.1 | See §9.1 |
-| `registration_type` | string(64) |  | `FinServ__FinancialAccount__c.OASP_FSC__Registration__c` | Lookup → Registration; display via `Registration_Name__c` formula if needed |
+| `registration_type` | string(64) |  | `FinServ__FinancialAccount__c.OASP_FSC__Registration__c` | Lookup → Registration; display via `Registration_Name__c` formula if needed. *Amended 2026-12-08 (E07 OP-120):* the registration tier served to the app is Orion's; a registration is named by its type (Orion's account type text, e.g. *Individual*), never by Orion's `registrationName`, which carries the client's name. A UMA's custodial account (Orion `sleeveType` *Custodial account*) is stored but never shown |
 | `market_value` | decimal(19,4) | Yes | `FinServ__FinancialAccount__c.FinServ__Balance__c` | Current value |
 | `currency` | string(3) | Yes | — | Middleware default `USD` |
 | `ytd_return_pct` | decimal(8,4) |  | `FinServ__FinancialAccount__c.FinServ__PerformanceYTD__c` | FinServ naming on FA object (not `OASP_FSC__Performance_YTD__c`) |
@@ -566,7 +578,7 @@ Single managed investment account (brokerage, IRA, trust account, etc.). Sourced
 | `sort_order` | int |  | Middleware (computed) | Display sequence |
 | `as_of` | datetime | Yes | `FinServ__FinancialAccount__c.FinServ__LastUpdated__c` \| `FinServ__FinancialAccount__c.OASP_FSC__Performance_as_of_Date__c` |  |
 | `status` | enum | Yes | `FinServ__FinancialAccount__c.FinServ__Status__c` → enum map | `active`, `closed`, `pending` |
-| `data_source` | enum | Yes | Middleware (computed) | `orion`, `emoney`, `orion_via_emoney` — Orion wins on duplicate account numbers |
+| `data_source` | string(64) | Yes | Middleware | The account's `sourceLabel`. `Orion` for every account the Orion sync writes; free text, displayed as given. Replaces the computed enum (`orion`, `emoney`, `orion_via_emoney`) on 2026-11-09: the label is the system the figures came from, not a de-duplication outcome. Orion still wins on duplicate account numbers ([ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)); that rule no longer has a column of its own |
 | `account_number` | string(64) |  | `FinServ__FinancialAccount__c.FinServ__FinancialAccountNumber__c` | Used for Orion/eMoney de-duplication (full number server-side only; mask for display) |
 | `visible_to_client_user_ids` | uuid[] |  | Middleware (computed) | All persons on parent if household-wide; subset if per-person decision + FAR populated |
 
@@ -617,6 +629,8 @@ Position within a financial account. Synced from Salesforce (Orion Data Sync for
 ### 3.5 `PerformanceDataPoint`
 
 Performance points for the household and for each managed account — pulled from the **Orion API** by the scheduled worker, not Salesforce ([ADR-064](/01-constitution/constitution/#adr-064--orion-api-supplements-salesforce-for-portfolio-data), 2026-08-25). Feeds the mountain chart (series) and the **P-11** two-bar chart (period return). See [salesforce.md](/05-specs/07-portfolio/05-contracts/salesforce/) (**P-05**).
+
+*Amended 2026-12-04.* The source of both periods is the deployment setting `Portfolio__PerformanceSource`: `Orion` (default) or `Salesforce`, the same one for `YTD` and `LAST_YEAR` and with no fallback between them. Under `Salesforce` there is no `LAST_YEAR` row, because Salesforce has no prior-calendar-year figure. On a Salesforce account row, `financial_account_id` is the Salesforce account that Orion's account is linked to through `orionAccountExternalId` ([07-portfolio P-05](/05-specs/07-portfolio/02-specify/#p-05--see-portfolio-and-account-performance)).
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -704,10 +718,10 @@ Household financial plan snapshot — one active row per household.
 | `household_id` | uuid | PK, FK | `FinancialPlan.AccountId` → `plan.household_id` |  |
 | `sf_planning_overview_id` | string(18) | UK | `FinancialPlan.Id` → `plan.sf_planning_overview_id` | Standard FSC object Id — name retained for continuity |
 | `emoney_plan_external_id` | string(64) |  | `FinancialPlan.eMoney_External_ID__c` → `plan.emoney_plan_external_id` | **Pending metadata** — serialized `null` today |
-| `total_assets` | decimal(19,4) |  | `FinancialPlan.Total_Assets__c` → `plan.total_assets` | **eMoney plan-level aggregate, not a sum of accounts.** May or may not already include the Orion-managed book — unresolved, see [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) |
-| `total_liabilities` | decimal(19,4) |  | `FinancialPlan.Total_Liabilities__c` → `plan.total_liabilities` | Plan-level aggregate; no liability line items exist |
-| `net_worth` | decimal(19,4) |  | Middleware (computed) | **Middleware-computed** per [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns). Omitted when the composition strategy is `unknown` — not defaulted, not inferred |
-| `emoney_net_worth` | decimal(19,4) |  | `FinancialPlan.Net_Worth__c` → `plan.net_worth` | **Reconciliation only — never served.** Compared against the computed value; divergence beyond threshold is logged ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) §4, [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)) |
+| `total_assets` | decimal(19,4) |  | `FinancialPlan.Total_Assets__c` → `plan.total_assets` | **eMoney plan-level aggregate, not a sum of accounts.** May or may not already include the Orion-managed book — unresolved, see [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns). Under [ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce) (Proposed) served as PL-02 total assets, as published |
+| `total_liabilities` | decimal(19,4) |  | `FinancialPlan.Total_Liabilities__c` → `plan.total_liabilities` | Plan-level aggregate; no liability line items exist. Under ADR-071 (Proposed) served as PL-02 total liabilities; `0` is a real value |
+| `net_worth` | decimal(19,4) |  | Middleware (computed) — proposed: `portfolio.householdNetWorth` (`(TBD)` source field) | **Middleware-computed** per [ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns). Omitted when the composition strategy is `unknown` — not defaulted, not inferred. **Proposed ([ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)):** calculated in Salesforce (Orion AUM in Salesforce + eMoney net worth less `managed_in_orion` accounts) and stored as published; omitted when null or undated |
+| `emoney_net_worth` | decimal(19,4) |  | `FinancialPlan.Net_Worth__c` → `plan.net_worth` | **Reconciliation only — never served.** Compared against the computed value; divergence beyond threshold is logged ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns) §4, [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)). Not read under ADR-071 (Proposed) |
 | `net_worth_ytd_change` | decimal(19,4) |  | `plan.net_worth_ytd_change` |  |
 | `net_worth_ytd_change_pct` | decimal(8,4) |  | `plan.net_worth_ytd_change_pct` |  |
 | `plan_probability_pct` | decimal(8,4) |  | `plan.plan_probability_pct` | 0–1 success probability |
@@ -717,7 +731,9 @@ Household financial plan snapshot — one active row per household.
 | `plan_name` | string(255) |  | `plan.plan_name` |  |
 | `insurance_cash_value` | decimal(19,4) |  | `plan.insurance_cash_value` | NW asset input ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation)). **Serialized `null` today** — additive term, its absence does not block NW |
 | `home_real_estate_value` | decimal(19,4) |  | `plan.home_real_estate_value` | eMoney/Zillow home value ([ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)). **Serialized `null` today** |
-| `as_of` | datetime | Yes | `plan.as_of` |  |
+| `as_of` | datetime | Yes | `plan.as_of` \| sync time | Serialized `null` today. When null, every planning section is dated by the household's last planning sync ([E08 NFR-02](/05-specs/08-planning/02-specify/#source-and-as-of)) |
+| `data_source` | string(64) |  | `financialPlanning.dataSource` | The planning sections' `sourceLabel`, stored **as Salesforce sent it**, null when absent or blank. The configured default (`eMoney`) is applied when serving, never stored |
+| `household_net_worth_data_source` | string(64) |  | `portfolio.dataSource` | The `sourceLabel` of the Salesforce-composed net worth (`portfolio.householdNetWorth`, ADR-071), stored as sent. Default `Orion` applied when serving. A middleware-composed net worth (ADR-060) is labelled `Orion + eMoney` and stores nothing |
 | `disclaimer_text` | string(512) |  | `plan.disclaimer_text` | e.g. "Planning values provided by eMoney; for informational purposes only." |
 
 `plan` is `null` when the household has no `FinancialPlan`. That is the PL-01 "no active plan" case —
@@ -732,7 +748,7 @@ tab hidden, not an empty overview.
 | `id` | uuid | PK | Middleware |  |
 | `household_id` | uuid | FK | `FinancialGoal.Household__c` → `goals[].household_id` |  |
 | `sf_goal_id` | string(18) | UK | `FinancialGoal.Id` → `goals[].sf_goal_id` |  |
-| `emoney_goal_external_id` | string(64) | UK | `FinancialGoal.eMoney_External_ID__c` → `goals[].emoney_goal_external_id` | **Pending metadata** — serialized `null` today |
+| `emoney_goal_external_id` | string(255) | UK | `FinancialGoal.eMoney_External_ID__c` → `goals[].emoney_goal_external_id` | Opaque: stored as sent, never parsed. Sent since late 2026 as two or three ids joined by `:` (`<guid>:<guid>:<suffix>`), 36–110 characters in the sandbox on 2026-12-02. Was string(64) while it was serialized `null` |
 | `name` | string(255) | Yes | `goals[].name` | e.g. `Retirement` |
 | `goal_type` | enum |  | `goals[].goal_type` | `retirement`, `education`, `purchase`, `legacy`, `other`. Arrives as a lower-snake-cased picklist — an unrecognised value maps to `other` and is logged, never dropped silently |
 | `target_amount` | decimal(19,4) |  | `goals[].target_amount` |  |
@@ -759,8 +775,8 @@ Roll-up for Expenses tab header and category donuts.
 | `annual_total` | decimal(19,4) | Yes | **Middleware (computed)** — Σ annualized `expenses[].amount` | `expenses[].annual_total` is a pending field serialized `null`, so the roll-up is computed from line items by annualizing `frequency`: `monthly` × 12, `annual` × 1, `one_time` excluded from a recurring annual total |
 | `monthly_average` | decimal(19,4) |  | Middleware (computed) | `annual_total / 12` |
 | `percent_of_total` | decimal(8,4) |  | Middleware (computed) |  |
-| `period_start` | date |  | `expenses[].period_start` | **Pending metadata** — serialized `null` today |
-| `period_end` | date |  | `expenses[].period_end` | **Pending metadata** — serialized `null` today |
+| `period_start` | date |  | `expenses[].period_start` | Populated in the sandbox payloads (e.g. `2026-01-01`). The row's life-phase window: only rows whose window covers the section's `dataAsOf` are summed into `annual_total` (PL-06). Absent = open |
+| `period_end` | date |  | `expenses[].period_end` | Populated in the sandbox payloads (e.g. `2048-06-21`). Exclusive. Absent = open |
 | `as_of` | datetime |  | `expenses[].as_of` | **Pending metadata** — serialized `null` today; falls back to the plan's `as_of` |
 
 ---
@@ -902,6 +918,24 @@ DocuSign signing workflow — out of scope until in-app signing ships ([DOC-08](
 
 ---
 
+### 5.3 `ClientDocumentSeen` (`client_document_seen`)
+
+*Added 2026-10-27, recorded 2026-12-04 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push) as amended).*
+One person has opened, or dismissed the alert for, one vault document. Middleware-only; nothing goes to
+Salesforce or the vault.
+
+| Attribute | Type | Req | Source | Description |
+|---|---|:---:|---|---|
+| `client_user_id` | uuid | PK, FK | `ClientUser.id` | Per **person**, not per household: a document filed for a couple is new to each of them until each has opened it |
+| `client_document_id` | uuid | PK, FK | `Document.id` | |
+| `seen_at` | datetime | Yes | Middleware | When it was first marked |
+
+The pair is the key, so marking a document twice is one row. Deleting the document or the person deletes
+its rows. Written by `POST /api/v1/documents/{id}/seen` and by dismissing a `document_uploaded` alert;
+read by that alert and by `Document.isNew` ([09-documents](/05-specs/09-documents/05-contracts/openapi/)).
+
+---
+
 ## 6. Insights & content
 
 ### 6.1 `InsightArticle`
@@ -960,7 +994,7 @@ Advisory team member displayed to client.
 | `role_type` | enum |  | `SF AccountTeamMember.Role_Type__c (TBD)` | `advisor`, `associate`, `cpa`, `estate`, `operations`, `other` |
 | `email` | string(255) | Yes | `SF User.Email` | `mailto:` target |
 | `phone` | string(40) |  | `SF User.Phone` | `tel:` target |
-| `photo_url` | string(2048) |  | `SF User.FullPhotoUrl` \| `SF User.SmallPhotoUrl` | Else initials avatar |
+| `photo_url` | string(2048) |  | `SF User.FullPhotoUrl` \| `SF User.SmallPhotoUrl` | Else initials avatar. *Amended 2026-11-18:* The URL Salesforce sends. **Never served**: it needs a Salesforce session. The API's `photoUrl` points at the stored copy in §7.3, or is omitted when there is none |
 | `initials` | string(4) | Yes | Middleware (computed) |  |
 | `is_primary` | boolean | Yes | `SF AccountTeamMember.Is_Primary__c (TBD)` | Lead advisor |
 | `sort_order` | int | Yes | `SF AccountTeamMember.Sort_Order__c (TBD)` | Home shows first 3 |
@@ -991,6 +1025,33 @@ Mobile OpenAPI exposes `schedulingUrl` only — never `provider` / `provider_ref
 
 ---
 
+### 7.3 `AdvisorPhoto`
+
+A team member's photo, downloaded from Salesforce by the team pass and served at
+`GET /api/v1/team/photos/{sfUserId}`. One row per advisor, shared by every household whose team they
+are on. Rules: [05-my-team 02-specify.md MT-01](/05-specs/05-my-team/02-specify/#mt-01--browse-and-reach-my-advisory-team)
+and [salesforce.md §4.1](/05-specs/05-my-team/05-contracts/salesforce/#41-advisor-photos).
+
+| Attribute | Type | Req | Source | Description |
+|---|---|:---:|---|---|
+| `sf_user_id` | string(18) | PK | `SF User.Id` | Same value as `TeamMember.sf_user_id` |
+| `source_url` | string(2048) |  | `TeamMember.photo_url` at download time | Downloaded again only when this differs from what Salesforce sends now |
+| `content_type` | string(32) |  | Salesforce response | `image/jpeg`, `image/png` or `image/gif` only |
+| `bytes` | binary |  | Salesforce response | At most 1 MB |
+| `version` | string(16) |  | Middleware (computed) | First 16 hex characters of the SHA-256 of `bytes`; the `v` in `photoUrl` and the `ETag` |
+| `fetched_at` | timestamptz |  | Middleware | Last successful download |
+| `failed_url` | string(2048) |  | Middleware | The URL whose last download failed |
+| `failed_at` | timestamptz |  | Middleware | When it failed. `failed_url` is not tried again until one hour after this |
+
+`source_url`, `content_type`, `bytes`, `version` and `fetched_at` are set together or not at all. A row
+with only `failed_url` / `failed_at` is an advisor whose first download failed: nothing is served for
+them and `photoUrl` is omitted. A successful download clears both failure columns.
+
+A row is deleted when Salesforce sends no photo URL for that user, or the user is no longer on any
+household's team. A failed download keeps the stored photo, if any, and sets only the failure columns.
+
+---
+
 ## 8. Alerts & actions
 
 > API: [10-alerts/05-contracts/openapi.yaml](/05-specs/10-alerts/05-contracts/openapi/) · Computation: [computation.md](/05-specs/10-alerts/05-contracts/computation/)
@@ -998,6 +1059,7 @@ Mobile OpenAPI exposes `schedulingUrl` only — never `provider` / `provider_ref
 ### 8.1 `Alert`
 
 Action Required item — drives Home section and notification badge.
+*Amended 2026-10-30 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* the badge counts every open alert; the Home section shows the action types only, not the arrival types `insight_published` and `document_uploaded`. `related_entity_type` gains `insight` (2026-09-15).
 
 | Attribute | Type | Req | Source | Description |
 |---|---|:---:|---|---|
@@ -1084,7 +1146,8 @@ Maps from `Orion ProductCategory.Name` → middleware enum.
 | `linked_account_broken` | `eMoney AggregatedAccount.connectionStatus=broken` → `SF Linked_Account__c` |
 | `missing_required_field` | `SF Account` (Person Account) required field gaps — phone, address |
 | `profile_proposal_decided` | `SF Mobile_Profile_Proposal__c` staff decision event |
-| `document_uploaded` | `Vault Document.uploadedAt` (recent) — not in Must AR set |
+| `document_uploaded` | `Vault Document.uploadedAt` (recent) — not in Must AR set. *Amended 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* Must, [AR-16](/05-specs/10-alerts/02-specify/#ar-16--see-a-new-document-in-my-vault); one row per document since 2026-10-27 |
+| `insight_published` | *Added 2026-09-15:* `InsightArticle.published_at` after the client's Insights mark — Must, [AR-15](/05-specs/10-alerts/02-specify/#ar-15--see-newly-published-insights) |
 | `planning_update` | `eMoney Plan.asOf` (changed) — Should ([AR-10](/05-specs/10-alerts/02-specify/#ar-10--see-a-planning-update-notice)) |
 | `money_movement_complete` | `Orion Transaction` \| custodian feed (TBD) — Won't ([AR-13](/05-specs/10-alerts/02-specify/#ar-13--see-money-movement-alerts)) |
 | `advisor_activity` | `SF Activity` / `SF Task` (TBD) — Won't ([AR-12](/05-specs/10-alerts/02-specify/#ar-12--see-advisor-activity-feed-alerts)) |
@@ -1200,13 +1263,16 @@ Composite payloads returned by middleware — not separate tables but documented
 |---|---|---|
 | `greeting_name` | string | `ClientUser.preferred_name` \| `ClientUser.first_name` |
 | `net_worth` | object | `PlanningOverview` — **only when `planning_enabled`**; middleware-computed Orion ∪ eMoney |
+| `portfolio_summary` | object | Same shape as `GET /portfolio/summary` ([P-01](/05-specs/07-portfolio/02-specify/#p-01--browse-portfolio-summary)) — household total, `dataAsOf`, flagged YTD realized gain/loss. Independent of `portfolio_allocation`. Omitted when portfolio is disabled, the household has never been synced, or it has no accounts ([P-07](/05-specs/07-portfolio/02-specify/#p-07--see-portfolio-context-on-home)) |
 | `portfolio_allocation` | `AssetAllocationSlice[]` | §3.6 `scope=portfolio_orion` — household Orion allocation (category and/or class); links to Portfolio |
 | `planning_allocation` | `AssetAllocationSlice[]` | §3.6 `scope=planning_combined` — only when planning enabled; may link to Planning |
-| `action_required` | `Alert[]` | §8.1 (open only) |
+| `action_required` | `Alert[]` | §8.1 (open only). *Amended 2026-10-30:* action types only — the arrival types stay on `GET /api/v1/alerts` ([computation.md §4.1](/05-specs/10-alerts/05-contracts/computation/)); `notification_summary` still counts them |
 | `insights_preview` | `InsightArticle[]` | §6.1 (max 2) |
 | `team_preview` | `TeamMember[]` | §7.1 (max 3) |
 | `notification_summary` | `NotificationSummary` | §8.2 |
 | `data_as_of` | timestamp | Freshness of the composite; omitted until there is one |
+
+**Source labels.** `net_worth`, `portfolio_summary`, `portfolio_allocation` and `planning_allocation` each carry their own `sourceLabel` beside their own `dataAsOf`, with the same value and rules as the endpoint they mirror ([E07](/05-specs/07-portfolio/02-specify/#source-and-as-of), [E08](/05-specs/08-planning/02-specify/#source-and-as-of)). The composite has no label of its own: it mixes sources.
 
 **Omission is the mechanism.** Every field on this composite is omitted when it has no value — never
 sent as null, an empty array, or a zero. A zero count is a statement about a domain, and the domains

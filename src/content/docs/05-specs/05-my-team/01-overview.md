@@ -83,7 +83,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 | Entry | More → Your Team (not a bottom tab) |
 | Membership | Client-facing Account Team on parent Client Account only — exclude `operations` / non–client-facing |
 | Display name | Full SF `User.Name` as `display_name` |
-| Ordering | `sort_order` ascending; ties: `is_primary` first, then `display_name` A–Z. Synthetic primary-first + name sort until SF fields deploy ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)) |
+| Ordering | `sort_order` ascending; ties: `is_primary` first, then `display_name` A–Z. ~~Synthetic primary-first + name sort until SF fields deploy~~ *Amended 2026-12-07:* `sortOrder` comes from the Callaway resource; a member without it takes its position in the response ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)) |
 | Scheduling | **V2** — calendar provider not finalised. Your Team covers Call and Email only ([scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/)) |
 | Meeting medium | Zoom vs phone configured in the provider, not in OnePoint |
 | No booking write-back | Closing WebView without booking writes nothing to Salesforce |
@@ -123,7 +123,7 @@ Operational blockers: [status.md](/04-integrations/status/). Missing SF sort fie
 |---|---|---|
 | Empty or incomplete Account Team | Blank support surface at go-live | Empty state copy; hide Home section; ops populate before go-live |
 | Calendar provider undecided | No booking path in V1 | **MT-03** deferred to V2; Call and Email cover contact in this delivery |
-| SF sort / primary fields delayed | Unstable card order | Middleware synthetic primary-first + name sort until fields deploy |
+| SF sort / primary fields delayed | Unstable card order | ~~Middleware synthetic primary-first + name sort until fields deploy~~ *Amended 2026-12-07:* `sortOrder` is sent; a member without it keeps its position in the response |
 | Operations staff leak into list | Trust / privacy issue | Middleware filter on `Role_Type__c` / `Mobile_Client_Facing__c` ([salesforce.md](/05-specs/05-my-team/05-contracts/salesforce/)) |
 | Provider-specific fields leak to mobile | Hard to swap adapters | OpenAPI stays agnostic; Calendly only in adapter ([scheduling.md](/05-specs/05-my-team/05-contracts/scheduling/)) |
 

@@ -208,7 +208,7 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 | YTD realized G/L + firm toggle | OnePoint | N — flag-gated |
 | **Is *YTD realized gain/loss* the “YTD Performance info” removed from Screen 1?** The 2026-09-02 email does not settle it. Card (**P-01**) and `ytdGainLoss` (**P-04**) ship as specified at 1.0.0 until OnePoint answers in writing | OnePoint | N — both ship as-is meanwhile |
 | **`portfolio_performance_chart` Salesforce field name + checked default** — not yet in the Callaway export | Callaway | Partial — absent field resolves the key **on**, so **P-11** builds |
-| **Does `LAST_YEAR` mean prior calendar year or prior full performance year?** Assumed prior **calendar** year; the email says “Prior Full Year” without defining the boundary | OnePoint / Callaway | N — assumption stated in **P-05** |
+| ~~**Does `LAST_YEAR` mean prior calendar year or prior full performance year?**~~ **Closed 2026-12-04:** confirmed as the previous **calendar** year at the client meeting of 2026-12-02 (Fathom notes); its figures come from Orion by default (**P-05**, performance source setting) | OnePoint / Callaway | N (closed) |
 | **Does the Home teaser gain the P-11 chart?** The email addresses Portfolio screens 1–3 only; Home is unchanged (**P-07**) | OnePoint | N |
 | **Figma re-approval for the three revised screens** — removals and the new chart are material changes under [AGENTS.md](/agents/) design change control | Neopix / OnePoint | N — behaviour is specified; layout follows |
 | Portfolio Figma | Neopix | Re-approval needed for 1.1.0 screens |

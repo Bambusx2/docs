@@ -22,7 +22,7 @@ title: "E08 Planning — Client Overview"
 
 Global context: [prd.md](/product/prd/) · [architecture.md](/02-architecture/architecture/) · [constitution.md](/01-constitution/constitution/) · [data-model.md](/03-data/data-model/) §4
 
-Handoff: Build from [02-specify.md](/05-specs/08-planning/02-specify/) + OpenAPI + [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/). **Reads are Salesforce-first** (eMoney → SF sync); middleware computes net worth and `planning_combined` allocation. Link/relink use eMoney-hosted WebView only — no Tier B eMoney API reads in Neopix SOW this delivery ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). Stub with fixtures / `unavailable` until [status.md](/04-integrations/status/) clears SF planning fields. Raise product gaps as ADRs — do not invent plan figures.
+Handoff: Build from [02-specify.md](/05-specs/08-planning/02-specify/) + OpenAPI + [salesforce.md](/05-specs/08-planning/05-contracts/salesforce/). **Reads are Salesforce-first** (eMoney → SF sync); middleware computes net worth and `planning_combined` allocation. Link/relink use eMoney-hosted WebView only — no Tier B eMoney API reads in Neopix SOW this delivery ([ADR-025](/01-constitution/constitution/#adr-025--tier-b-and-tier-c-in-neopix-sow)). Proposed ([ADR-072](/01-constitution/constitution/#adr-072--emoney-linking-runs-in-emoneys-ui-components)): link/relink run in eMoney's UI Components in a WebView, and middleware mints their user-scoped eMoney token, after finding the client's eMoney id by email. Those are its only eMoney calls; planning data still comes from Salesforce. Stub with fixtures / `unavailable` until [status.md](/04-integrations/status/) clears SF planning fields. Raise product gaps as ADRs — do not invent plan figures.
 
 ---
 
@@ -36,7 +36,7 @@ Without this pack:
 - Clients have no in-app path to fix broken institution links  
 - Planning content disappears incorrectly when Portfolio alone should remain  
 
-E08 establishes the planning surface: **Salesforce holds synced eMoney plan objects; middleware owns net worth and `planning_combined` allocation; Orion-managed accounts stay on Portfolio; linking is institution-first via eMoney WebView; custom UI only — no eMoney gauge embeds** ([ADR-009](/01-constitution/constitution/#adr-009--portfolio-orion-only-planning-emoney-only), [ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes), [ADR-012](/01-constitution/constitution/#adr-012--no-emoney-gauge-embeds), [ADR-029](/01-constitution/constitution/#adr-029--home-without-emoney), [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation), [ADR-040](/01-constitution/constitution/#adr-040--institution-first-emoney-linking)).
+E08 establishes the planning surface: **Salesforce holds synced eMoney plan objects; middleware owns net worth (proposed to move to Salesforce — [ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)) and `planning_combined` allocation; Orion-managed accounts stay on Portfolio; linking is institution-first via eMoney WebView; custom UI only — no eMoney gauge embeds** ([ADR-009](/01-constitution/constitution/#adr-009--portfolio-orion-only-planning-emoney-only), [ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes), [ADR-012](/01-constitution/constitution/#adr-012--no-emoney-gauge-embeds), [ADR-029](/01-constitution/constitution/#adr-029--home-without-emoney), [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation), [ADR-040](/01-constitution/constitution/#adr-040--institution-first-emoney-linking)).
 
 ---
 
@@ -45,7 +45,7 @@ E08 establishes the planning surface: **Salesforce holds synced eMoney plan obje
 | Measure | Target | Evidence |
 |---|---|---|
 | Planning tab | Overview, Goals, Expenses, Accounts for eMoney test household | §8 Path 1 · **PL-01**–**PL-08** |
-| Net worth | Middleware-computed per [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation); not eMoney-displayed totals | §8 Path 1 · **PL-02** |
+| Net worth | Middleware-computed per [ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation); not eMoney-displayed totals. Proposed: calculated in Salesforce and served as published ([ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)) | §8 Path 1 · **PL-02** |
 | Allocation | `planning_combined` taxonomy; never merged with `portfolio_orion` | §8 Path 1 · **PL-03** · [ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes) |
 | Linking | Relink broken + link institution via eMoney WebView | §8 Path 2 · **PL-09**, **PL-10** · [ADR-040](/01-constitution/constitution/#adr-040--institution-first-emoney-linking) |
 | Home | Net worth + planning allocation when enabled | §8 Path 4 · **PL-11** |
@@ -87,7 +87,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 |---|---|
 | Tab label | **Planning** with **Powered by eMoney** attribution |
 | Data reads | Salesforce (eMoney → SF sync); middleware computes net worth and `planning_combined` allocation |
-| Net worth formula | Assets = Orion managed AUM + eMoney held-away/external + insurance **cash value**; Liabilities = eMoney liabilities; Orion wins on duplicate account numbers ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation), [ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)) |
+| Net worth formula | Assets = Orion managed AUM + eMoney held-away/external + insurance **cash value**; Liabilities = eMoney liabilities; Orion wins on duplicate account numbers ([ADR-038](/01-constitution/constitution/#adr-038--net-worth-calculation), [ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)). Proposed ([ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)): net worth = Orion AUM in Salesforce + eMoney net worth less `managed_in_orion` accounts, computed by Salesforce; assets and liabilities are the eMoney plan's and need not reconcile with it |
 | Real estate in NW | Include eMoney home/Zillow value when synced ([ADR-043](/01-constitution/constitution/#adr-043--real-estate--zillow-home-value)) |
 | Allocation taxonomies | `planning_combined` separate from `portfolio_orion` — never merged ([ADR-010](/01-constitution/constitution/#adr-010--dual-allocation-scopes)) |
 | Portfolio vs Planning accounts | Orion-managed accounts on Portfolio only; client-linked accounts on Planning only ([ADR-009](/01-constitution/constitution/#adr-009--portfolio-orion-only-planning-emoney-only)) |
@@ -105,7 +105,7 @@ Story MoSCoW tags use definitions in [specs README](/05-specs/readme/#moscow). F
 | Item | Owner | Needed before |
 |---|---|---|
 | eMoney → SF field sync for planning objects | Callaway | §8 Path 1 live demo |
-| eMoney WebView URLs for link and relink | Client / eMoney | **PL-09**, **PL-10** |
+| eMoney WebView URLs for link and relink. *Proposed ([ADR-072](/01-constitution/constitution/#adr-072--emoney-linking-runs-in-emoneys-ui-components)), replaced by:* the `redirectUri` rules, the error for an unknown user, confirmation that the Planning client id is the aggregation user id for clients enrolled some other way (eMoney; the UI Components ClientId and the Components API Gateway Key were supplied and proved on beta on 2026-11-19); matching client emails in eMoney and Salesforce (OnePoint advisors); scope sign-off and a host for the components page (OnePoint) | Client / eMoney / Callaway | **PL-09**, **PL-10** |
 | Test household with active eMoney plan | Client | Tab demo |
 | NW formula sign-off | OnePoint | **PL-02** acceptance |
 | Pack overview available for client reference | Neopix | As needed |
@@ -117,7 +117,7 @@ Operational blockers: [status.md](/04-integrations/status/). Missing SF fields a
 ## 5. Assumptions
 
 1. `planning_enabled` is set **manually** by advisor/admin when a plan exists (no auto-detect Must).  
-2. Read path is Salesforce-first; direct eMoney from middleware is WebView link/relink handoff only.  
+2. Read path is Salesforce-first; direct eMoney from middleware is WebView link/relink handoff only. Proposed ([ADR-072](/01-constitution/constitution/#adr-072--emoney-linking-runs-in-emoneys-ui-components)): that handoff is a user-scoped eMoney token from eMoney's token endpoint, bound to the eMoney id found by an email search in eMoney's Planning API. Those two are the only direct eMoney calls.  
 3. Orion wins on duplicate account numbers in net worth and planning allocation ([ADR-011](/01-constitution/constitution/#adr-011--orion-wins-on-duplicate-account-numbers)).  
 4. Effective flags come from [E03](/05-specs/03-configuration/02-specify/) **CFG-04** / `/me`.  
 5. Home shell and composite `/home` DTO come from [E04](/05-specs/04-home/01-overview/); this pack owns net worth and `planning_combined` teaser slices.  
@@ -197,7 +197,8 @@ Complete shared DoD in [specs README](/05-specs/readme/#discovery-definition-of-
 |---|---|---|
 | SF planning object field map | Callaway | **No** — resolved to `FinancialPlan` / `FinancialGoal` / `PartyExpense` via `financial-accounts` (26 Aug) |
 | Linked-account entity, separate from `financialAccounts[]` | Callaway | **No** — asked 27 Aug; **PL-08** ships fixture-backed and serves an empty list until it lands |
-| Net-worth composition: does `Total_Assets__c` include the Orion-managed book? | Callaway | **No** — both branches built; the answer is a setting ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns)) |
+| Net-worth composition: does `Total_Assets__c` include the Orion-managed book? | Callaway | **No** — both branches built; the answer is a setting ([ADR-060](/01-constitution/constitution/#adr-060--net-worth-is-composed-from-the-figures-the-resource-returns)). Moot under [ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce) (Proposed) |
+| Net-worth dates: a source date for `householdNetWorth`, and `plan.as_of` populated | Callaway | **Yes** under ADR-071 — without them the figures are withheld (NFR-02) |
 | Percent scale — 0–1 decimals vs percentage-scaled | Callaway | **No** — out-of-range values rejected and logged, not served |
 | Planning allocation rollup | Callaway | **No** — **PL-03** serves `unavailable`, its own specified behaviour |
 | eMoney WebView link/relink contract | Client / eMoney | **No** — configured URL; action unavailable until set. Needed for **PL-09** / **PL-10** live demo |

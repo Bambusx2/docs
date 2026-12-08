@@ -4,7 +4,7 @@ title: "E06 Insights & Commentary — Specification"
 
 > Scope: Firm market commentary and educational content from an external insights feed — list, Home teaser, and a WebView on the firm's own article page; same feed for all clients.  
 > Source trail: Requirements draft · RSS research notes · Workshop 4 (external) · [data-model.md §6](/03-data/data-model/) · [ADR-001](/01-constitution/constitution/#adr-001--middleware-as-the-only-mobile-data-plane) · [ADR-017](/01-constitution/constitution/#adr-017--insights-v1--rsswebsite-feed)
-> Spec version: 1.0.0 (Unreleased changes pending) · Last updated: August 27, 2026  
+> Spec version: 1.0.0 (Unreleased changes pending) · Last updated: August 27, 2026 (December 4, recorded: the Insights mark of September 15 for **AR-15** — see [CHANGELOG](/05-specs/06-insights/changelog/))  
 > Discovery package: [01-overview.md](/05-specs/06-insights/01-overview/) (constraints, acceptance demo)  
 > Delivery rules: [AGENTS.md](/agents/)
 
@@ -61,6 +61,7 @@ Expected behavior:
 - New articles appear without an app store update: middleware pulls the external feed through the Insights feed adapter ([feed.md](/05-specs/06-insights/05-contracts/feed/)); freshness is on screen open plus cache TTL (**NFR-02**). Pull-to-refresh on the list is supported.
 - Empty feed: empty state copy **No articles available** — not lorem ipsum or fake advice.
 - Non-prod serves **fixture** articles when the external source is not connected. Production uses the live adapter or an empty published list — never invent market commentary in production.
+- *Added 2026-09-15 ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)):* opening the **first page** of the list marks the client's Insights as seen, up to the newest article on that page, and so resolves the `insight_published` alert ([AR-15](/05-specs/10-alerts/02-specify/#ar-15--see-newly-published-insights)). Later pages, an empty page, the Home preview (**IC-02**) and an impersonated session mark nothing.
 
 Error and edge cases:
 
@@ -113,6 +114,8 @@ MoSCoW: Won't
 ### IC-04 — Get push for new insights
 
 MoSCoW: Won't
+
+*Note 2026-09-15:* new articles reach the client as an in-app bell row instead, **AR-15** ([ADR-065](/01-constitution/constitution/#adr-065--new-articles-and-documents-arrive-on-the-bell-not-by-push)). This story stays Won't: there is no OS push.
 
 ---
 

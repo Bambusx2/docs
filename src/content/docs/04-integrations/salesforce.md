@@ -114,6 +114,14 @@ and carries no `accountName`.
 | `person-details` | Person Account profile / contact | ✅ consumed |
 | **`financial-accounts`** | **Portfolio rollups, custodied accounts, eMoney planning** | ❌ **not consumed** |
 
+**`person-details.orionHouseholdIds`** (2026-12-02; replaces `orionHouseholdId`, which is **removed**). The household's Orion households, which OnePoint calls **client entities**: a JSON array of bare Orion household ids as strings, usually one to three, sometimes a dozen. It is a **household** attribute: every Person Account of one household carries the same list (sandbox, 2026-12-02: both members of `001Vr00000umhsxIAA` sent the same three ids). Empty or `null` when the household has no Orion household. Middleware stores the list on the household ([data-model §1.1](/03-data/data-model/#11-clientaccount)) and keys the Orion pull on it ([orion.md §4](/04-integrations/orion/#4-data-flow)). Sample:
+
+```json
+{ "sfPersonAccountId": "001Vr00000un1FPIAY", "householdId": "001Vr00000umhsxIAA", "orionHouseholdIds": ["10824", "26102", "31072"] }
+```
+
+*Superseded:* `orionHouseholdId` (2026-10-27 to 2026-12-02) carried one id, from the household Account's `Orion_Household_Id__c`. That is the wrong field for a household with more than one Orion household, and Callaway removed it.
+
 **`team` resolves membership through `Related_Division__c`**, a Public Group, with the primary advisor
 being that Division's active Owner rather than a field on `User`. Worth recording because the July 29
 workshop named Related Division as the likely linkage and left it unconfirmed; this design is the
@@ -123,7 +131,8 @@ confirmation.
 
 Two parallel sections per household row:
 
-- **`portfolio`** — `householdBalance`, `managedHouseholdValue`, `householdCashBalance`,
+- **`portfolio`** — `householdBalance`, `managedHouseholdValue`, `householdNetWorth` (added
+  October 2026 — Orion AUM + eMoney net worth less `managed_in_orion` accounts; [ADR-071](/01-constitution/constitution/#adr-071--net-worth-is-calculated-in-salesforce)), `householdCashBalance`,
   `unrealizedGainLoss`, `realizedGainLossYtd`, a `performance` block (`asOf`, `mtd`, `qtd`, `ytd`,
   `oneYear`, `threeYear`, `fiveYear` as decimal fractions), and **`financialAccounts[]`**.
 - **`financialPlanning`** — `plan` (net worth, probability, Monte Carlo bands, disclaimer), `goals[]`
